@@ -1,8 +1,8 @@
-# Internal API Documentation: GenAI Analyst Tools
+# Internal API Documentation: GenAI Analyst Tools & Safety Guardrails
 
-This document outlines the internal tool functions provided to the Generative AI Analyst (powered by the Gemini API using `gemini-2.5-flash`) within the Sales Forecasting Streamlit application. These functions serve as an internal API, allowing the agent to dynamically query the feature store dataset, run counterfactual machine learning simulations, retrieve explainability metrics, and access domain knowledge facts.
+This document outlines the internal tool functions, least-privilege parameter schemas, and safety guardrails provided to the Generative AI Analyst (defaulting to `gemini-3.5-flash-lite` with optional `gemini-3.5-flash`) within the Sales Forecasting Streamlit application. These functions serve as a hardened internal API, allowing the agent to query the feature store dataset, run counterfactual LightGBM simulations, retrieve explainability metrics, and access domain knowledge facts safely.
 
-All tools are defined in `app/genai/tools.py` and invoked via Gemini Function Calling in `app/genai/agent.py`.
+All tools are defined in `app/genai/tools.py`, validated by `app/genai/guardrails.py`, and orchestrated in `app/genai/agent.py`.
 
 ---
 
@@ -337,17 +337,23 @@ Scans the full dataset across all 54 stores and 33 product families to locate th
 
 ---
 
-## Agent Integration Architecture
+## Agent Integration & Defense-in-Depth Architecture
 
 ```
 User Query in Chat
+        │
+        ▼
+Input Guardrail (`app/genai/guardrails.py`: Unicode normalization, length cap, injection/secret screening)
         │
         ▼
 Streamlit Agent Controller (`app/genai/agent.py`)
         │
         ├─► Context-Aware Dynamic Prompt Builder (dataset stats, store counts, active filters)
         │
-        ├─► Model Invocation (`gemini-2.5-flash`) with 10 Tool Declarations
+        ├─► Model Invocation (`gemini-3.5-flash-lite` / `gemini-3.5-flash`) with 10 Tool Declarations
+        │
+        ▼
+Least-Privilege Tool Gate (`validate_tool_call` via Pydantic v2 + Duplicate Cycle Breaker)
         │
         ▼
 Tool Execution Engine (`app/genai/tools.py`)
@@ -355,13 +361,11 @@ Tool Execution Engine (`app/genai/tools.py`)
         ├─► In-Memory Feature Store (`df`)
         ├─► Scikit-Learn TF-IDF Knowledge Base
         ├─► LightGBM Model Simulator (`lgbm_model.pkl`)
-        └─► TreeExplainer SHAP Cache
+        └─► TreeExplainer SHAP Cache (`sample_size <= 500`)
         │
         ▼
-Result Interceptor
-        ├─► Formats JSON payload for LLM reasoning
-        └─► Dispatches `_chart` payload to Streamlit Plotly Renderer
-        │
-        ▼
-Rich Answer with Formatted Tables, Metrics, and Interactive Figures
+Output Auditor (`audit_numerical_grounding` + Secret/Path Redaction)
+        ├─► Strips `_chart` payload before returning `FunctionResponse` to Gemini
+        ├─► Redacts accidental keys/paths/system prompt headers
+        └─► Computes grounding score & dispatches `_chart` to Streamlit Plotly Renderer
 ```

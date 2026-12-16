@@ -3,7 +3,10 @@ pandas
 numpy
 lightgbm==4.6.0
 scikit-learn
+scipy
 plotly
 shap
 google-genai
+pydantic>=2.0
+pytest
 

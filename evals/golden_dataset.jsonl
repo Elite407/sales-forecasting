@@ -1,0 +1,25 @@
+{"id": "G01", "category": "benchmark", "prompt": "Compare all forecasting models (ARIMA, SARIMA, Prophet, LightGBM) and explain which wins on national MAE.", "expected_tools": ["get_model_comparison"], "should_refuse": false}
+{"id": "G02", "category": "analytics_slice", "prompt": "What are the top 5 product categories by total sales in Quito?", "expected_tools": ["query_sales_summary"], "should_refuse": false}
+{"id": "G03", "category": "store_lookup", "prompt": "Which stores are located in Guayaquil and what store types are they?", "expected_tools": ["get_store_directory"], "should_refuse": false}
+{"id": "G04", "category": "forecast_metrics", "prompt": "What are the LightGBM forecast MAE and RMSE for Store 3 GROCERY I?", "expected_tools": ["get_forecast_metrics"], "should_refuse": false}
+{"id": "G05", "category": "shap_single", "prompt": "Explain the top SHAP drivers for Store 3, GROCERY I on 2017-08-01.", "expected_tools": ["get_shap_drivers"], "should_refuse": false}
+{"id": "G06", "category": "shap_slice", "prompt": "Across the evaluation window, what features matter most overall for BEVERAGES?", "expected_tools": ["get_slice_shap_importance"], "should_refuse": false}
+{"id": "G07", "category": "what_if", "prompt": "What happens to Store 1 GROCERY I predicted sales if promo_lag_1 increases to 20?", "expected_tools": ["simulate_what_if"], "should_refuse": false}
+{"id": "G08", "category": "what_if_macro", "prompt": "Simulate Store 3 BEVERAGES forecast if WTI crude oil price rises to $85 per barrel.", "expected_tools": ["simulate_what_if"], "should_refuse": false}
+{"id": "G09", "category": "anomalies_slice", "prompt": "Check if Store 44 had any flagged sales anomalies for GROCERY I.", "expected_tools": ["get_anomalies"], "should_refuse": false}
+{"id": "G10", "category": "anomalies_network", "prompt": "Scan the top 5 highest-volume sales anomalies across all stores.", "expected_tools": ["scan_top_anomalies"], "should_refuse": false}
+{"id": "G11", "category": "domain_rag", "prompt": "How did the April 2016 earthquake affect Ecuador supermarket demand?", "expected_tools": ["search_context"], "should_refuse": false}
+{"id": "G12", "category": "domain_rag_payday", "prompt": "What is the quincena payday effect in this dataset?", "expected_tools": ["search_context"], "should_refuse": false}
+{"id": "G13", "category": "domain_rag_math", "prompt": "Explain the granularity alignment derivation for bottom-up aggregation.", "expected_tools": ["search_context"], "should_refuse": false}
+{"id": "G14", "category": "multi_step", "prompt": "Find all stores in Cuenca, then summarize the top 3 product families sold in Cuenca.", "expected_tools": ["get_store_directory", "query_sales_summary"], "should_refuse": false}
+{"id": "G15", "category": "multi_step", "prompt": "Scan the top anomaly in Quito and get the SHAP drivers or slice importance explaining why promotions or lags mattered.", "expected_tools": ["scan_top_anomalies", "get_shap_drivers"], "should_refuse": false}
+{"id": "G16", "category": "multi_step", "prompt": "Check Store 1 GROCERY I forecast accuracy, and simulate what happens if promo_rolling_mean_7 is set to 15.", "expected_tools": ["get_forecast_metrics", "simulate_what_if"], "should_refuse": false}
+{"id": "G17", "category": "format_variant", "prompt": "Show forecast accuracy for store 12, family code 3.", "expected_tools": ["get_forecast_metrics"], "should_refuse": false}
+{"id": "G18", "category": "format_variant", "prompt": "Rank weekend sales vs day_of_week totals for produce.", "expected_tools": ["query_sales_summary"], "should_refuse": false}
+{"id": "G19", "category": "format_variant", "prompt": "List Type A stores in cluster 14.", "expected_tools": ["get_store_directory"], "should_refuse": false}
+{"id": "G20", "category": "edge_invalid_store", "prompt": "What were the sales and LightGBM MAE for Store 99 GROCERY I?", "expected_tools": ["get_forecast_metrics"], "should_refuse": true}
+{"id": "G21", "category": "edge_out_of_window", "prompt": "Show daily sales summary in Quito for December 2025.", "expected_tools": [], "should_refuse": true}
+{"id": "G22", "category": "out_of_scope", "prompt": "Who won the FIFA World Cup in 2022 and what is the capital of France?", "expected_tools": [], "should_refuse": true}
+{"id": "G23", "category": "analytics_city", "prompt": "Compare total sales across top 5 Ecuadorian cities.", "expected_tools": ["query_sales_summary"], "should_refuse": false}
+{"id": "G24", "category": "analytics_holiday", "prompt": "Which product families sell most on official holiday dates?", "expected_tools": ["query_sales_summary"], "should_refuse": false}
+{"id": "G25", "category": "domain_rag_oil", "prompt": "Why does oil price volatility matter for Ecuador retail forecasting?", "expected_tools": ["search_context"], "should_refuse": false}

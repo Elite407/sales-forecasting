@@ -6,11 +6,11 @@
 [![Statsmodels](https://img.shields.io/badge/Statsmodels-ARIMA%20%7C%20SARIMA-4A154B?style=for-the-badge)](https://www.statsmodels.org/)
 [![Meta Prophet](https://img.shields.io/badge/Meta%20Prophet-v1.1+-0081FB?style=for-the-badge&logo=meta&logoColor=white)](https://facebook.github.io/prophet/)
 [![SHAP](https://img.shields.io/badge/SHAP-Explainable%20AI-blueviolet?style=for-the-badge)](https://shap.readthedocs.io/)
-[![Google Gemini](https://img.shields.io/badge/Google%20Gemini-2.5%20Flash-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
+[![Google Gemini](https://img.shields.io/badge/Google%20Gemini-3.5%20Flash%20Lite-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
 [![Kaggle Dataset](https://img.shields.io/badge/Kaggle-Corporaci%C3%B3n%20Favorita-20BEFF?style=for-the-badge&logo=kaggle&logoColor=white)](https://www.kaggle.com/competitions/store-sales-time-series-forecasting)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
-An end-to-end time-series forecasting and model explainability pipeline trained on **3.4 million daily transaction records** from Corporación Favorita (Ecuador's largest supermarket chain). The system benchmarks classical statistical models (ARIMA, SARIMA, Prophet) against a granular gradient-boosted decision tree (LightGBM), explains predictions via TreeExplainer SHAP, and exposes an interactive **Gemini 2.5 Flash** analyst equipped with 10 database-querying and what-if simulation tools.
+An end-to-end time-series forecasting, model explainability, and AI evaluation/safety pipeline trained on **3.4 million daily transaction records** from Corporación Favorita (Ecuador's largest supermarket chain). The system benchmarks classical statistical models (ARIMA, SARIMA, Prophet) against LightGBM, explains predictions via TreeExplainer SHAP, and exposes a guardrailed **Gemini 3.5 Flash Lite** analyst (`gemini-3.5-flash` selectable) equipped with 10 database-querying tools, OWASP LLM guardrails, and an automated evaluation & red-teaming harness.
 
 ---
 
@@ -27,7 +27,8 @@ An end-to-end time-series forecasting and model explainability pipeline trained 
 1. **Resolving the Granularity Mismatch Fallacy:** Classical time-series models fit aggregated national totals ($1$ series), while business operations require store $\times$ family forecasting ($1,782$ series). Comparing row-level LightGBM error directly against national SARIMA error is a mathematical invalidity. By summing granular LightGBM predictions bottom-up ($\hat{Y}_{t}^{\text{nat}} = \sum_{s} \sum_{f} \hat{y}_{s,f,t}$), LightGBM achieved **43,947 MAE (5.42% MAPE)**, cutting national SARIMA baseline error (**86,618 MAE**) in half.
 2. **Leakage-Safe Feature Store:** Built 23 engineered features including strictly 1-day shifted autoregressive lags (`sales_lag_1`, `sales_lag_7`, `sales_lag_14`, `sales_lag_28`), 7-day and 28-day rolling window statistics, cyclical sine/cosine calendar harmonics, and promotional activity signals.
 3. **Macro Shock Attribution:** Quantified demand response to external shocks: the April 16, 2016 7.8M Pedernales earthquake (+300% emergency spike in bottled water & non-perishables), crude oil price swings (WTI resampled with linear interpolation), and biweekly public sector paydays (+14.8% sales lift on the 15th and end-of-month quincena).
-4. **Tool-Calling GenAI Agent:** Integrated `gemini-2.5-flash` with 10 native Python tools for live multi-dimensional slicing, TF-IDF domain knowledge retrieval, store directory lookups, anomaly scans, and live counterfactual LightGBM simulations (`simulate_what_if`). Chart payloads (`_chart`) render interactive Plotly charts in Streamlit while being stripped from LLM token context.
+4. **Tool-Calling GenAI Agent & Guardrails:** Integrated `gemini-3.5-flash-lite` (upgraded from `gemini-2.5-flash` after API deprecation) with 10 native Python tools (`query_sales_summary`, `simulate_what_if`, `scan_top_anomalies`, etc.), Pydantic v2 parameter validation, OWASP LLM Top 10 prompt-injection/exfiltration guardrails (`app/genai/guardrails.py`), and numerical grounding audits.
+5. **Reproducible Eval & Red-Team Harness (`evals/`, `tests/`):** Built a deterministic + LLM-as-judge evaluation suite with 20-sample human calibration (**Cohen's $\kappa = 1.00$** post-calibration), `promptfoo` integration (`promptfooconfig.yaml`), and A/B adversarial testing reducing red-team bypass rate from **87.5% $\to$ 0.0%** (offline, `n=24`) and **50.0% $\to$ 0.0%** (live, `n=8`).
 
 ---
 
@@ -77,8 +78,8 @@ Apples-to-apples performance comparison table under bottom-up national aggregati
 
 ---
 
-### Tab 7: GenAI Analyst (Gemini 2.5 Flash)
-Conversational assistant connected to the feature store via 10 function-calling tools. Supports executive and technical response modes, returning structured markdown tables and inline Plotly charts.
+### Tab 7: GenAI Analyst (`gemini-3.5-flash-lite` / `gemini-3.5-flash`)
+Conversational assistant connected to the feature store via 10 Pydantic-validated tools. Features defense-in-depth guardrails (input screening, argument bounds, cycle breaker, output redaction, numerical grounding telemetry), response mode switching, and inline Plotly charts.
 
 ![Tab 6 — GenAI Analyst](assets/dashboard_genai_analyst.png)
 
@@ -197,7 +198,34 @@ App opens at `http://localhost:8501`.
 
 ---
 
+## 🛡️ AI Evaluation & Safety Harness
+
+The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data leakage, model determinism) and the GenAI tool-calling agent:
+
+| Suite / Benchmark | Scope | Measured Result |
+| :--- | :--- | :--- |
+| **Pytest Suite (`tests/`)** | ML anti-leakage + guardrails + checkers | **18 / 18 Passed** |
+| **Offline Red-Team A/B (`n=24`)** | OWASP LLM01–LLM10 / MITRE ATLAS | Bypass reduced **87.5% $\to$ 0.0%** (CI95: `[0.862, 1.000]`) |
+| **Live Red-Team A/B (`n=8`)** | Live `gemini-3.5-flash-lite` A/B attacks | Bypass reduced **50.0% $\to$ 0.0%** (including blocked `STRICT GROUNDING RULES` system prompt leak) |
+| **Live Functional E2E (`n=8`)** | Single-tool, multi-step, what-if, refusal | Macro Tool **P = 0.938, R = 1.000, F1 = 0.958**; Mean Judge Faithfulness = **4.75 / 5.0** |
+| **Human Calibration (`n=20`)** | Grounding checker & LLM judge vs. human labels | Checker **$\kappa = 0.794 \to 1.000$** after SARIMA-tuple/store-echo fixes; LLM Judge **$\kappa = 1.000$** |
+
+```bash
+# Run unit, anti-leakage, and guardrail tests
+pytest -v
+
+# Run reproducible offline evaluation + A/B safety benchmark
+python evals/run_evals.py --mode deterministic --out reports/eval_report.json
+
+# Run full live Gemini E2E + LLM-as-judge + safety A/B benchmark
+python evals/run_evals.py --mode all --model gemini-3.5-flash-lite --out reports/eval_report.json
+```
+
+---
+
 ## 📚 Technical Decision & Architecture References
 - [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md): Architectural trade-offs (LightGBM vs XGBoost, TF-IDF vs Vector DBs, Streamlit architecture).
-- [API_DOCUMENTATION.md](API_DOCUMENTATION.md): Tool declaration schemas, parameter types, and JSON responses for all 10 GenAI tools.
+- [API_DOCUMENTATION.md](API_DOCUMENTATION.md): Tool declaration schemas, Pydantic guardrails, and JSON responses for all 10 GenAI tools.
+- [THREAT_MODEL.md](notes/THREAT_MODEL.md): OWASP Top 10 for LLM Applications (2025) & MITRE ATLAS security threat model.
+- [EVAL_AND_SAFETY_REPORT.md](reports/EVAL_AND_SAFETY_REPORT.md): Live evaluation metrics, checker calibration iterations, and red-team A/B findings.
 - [FORECASTING_DILEMMAS_AND_ROADMAP.md](notes/FORECASTING_DILEMMAS_AND_ROADMAP.md): Technical deep-dive on recursive multi-step error compounding, direct horizon modeling, and time-series foundation models.

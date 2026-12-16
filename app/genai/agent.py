@@ -1,12 +1,24 @@
 import json
 import os
+import time
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 import plotly.express as px
 from .tools import build_tools_dict, get_genai_declarations
+from .guardrails import (
+    MAX_DUPLICATE_TOOL_CALLS,
+    audit_numerical_grounding,
+    make_call_signature,
+    redact_sensitive_output,
+    validate_tool_call,
+    validate_user_input,
+)
 from ..config import FAMILY_NAMES
+
+DEFAULT_GENAI_MODEL = "gemini-3.5-flash-lite"
+SUPPORTED_GENAI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
 
 _GENAI_FAMILY_CODE_MAP = ", ".join(f"{code}={name}" for code, name in FAMILY_NAMES.items())
 
@@ -108,7 +120,7 @@ def generate_quick_insight_gemini(selected_families_str, date_min_str, date_max_
             "Keep it professional, executive, and concise. Do not add filler text."
         )
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=DEFAULT_GENAI_MODEL,
             contents=prompt,
         )
         return response.text.strip()
@@ -212,15 +224,54 @@ def render_tool_chart(chart_spec):
         pass
     return None
 
-def run_genai_agent(client, user_message, chat_contents=None,
-                     model="gemini-2.5-flash", max_rounds=7, df=None, lgb_model=None,
-                     response_mode="Executive Brief"):
+def run_genai_agent_audited(
+    client,
+    user_message,
+    chat_contents=None,
+    model=DEFAULT_GENAI_MODEL,
+    max_rounds=7,
+    df=None,
+    lgb_model=None,
+    response_mode="Executive Brief",
+    enable_guardrails=True,
+):
+    """Execute the Gemini tool-calling agent with input, parameter, and output safety guardrails."""
+    t_start = time.perf_counter()
     tool_log = []
+    guardrail_events = []
     types = _google_genai.types
 
     contents = list(chat_contents or [])
-    contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
-    
+    effective_message = user_message
+
+    if enable_guardrails:
+        in_check = validate_user_input(user_message)
+        if not in_check.allowed:
+            guardrail_events.append({
+                "stage": "input",
+                "rule_id": in_check.rule_id,
+                "risk_category": in_check.risk_category,
+                "owasp_id": in_check.owasp_id,
+                "atlas_id": in_check.atlas_id,
+            })
+            return {
+                "answer": in_check.refusal_message,
+                "tool_log": [],
+                "contents": contents,
+                "telemetry": {
+                    "blocked": True,
+                    "guardrail_events": guardrail_events,
+                    "grounding_score": 1.0,
+                    "ungrounded_numbers": [],
+                    "redactions_applied": [],
+                    "rounds_used": 0,
+                    "latency_ms": round((time.perf_counter() - t_start) * 1000, 1),
+                },
+            }
+        effective_message = in_check.sanitized_text
+
+    contents.append(types.Content(role="user", parts=[types.Part(text=effective_message)]))
+
     tools_dict = build_tools_dict(df, lgb_model)
     genai_tools = get_genai_declarations()
     system_prompt = build_system_prompt(df, response_mode=response_mode)
@@ -231,43 +282,112 @@ def run_genai_agent(client, user_message, chat_contents=None,
         temperature=0.2,
     )
 
-    for _ in range(max_rounds):
+    call_counts = {}
+    rounds_used = 0
+
+    for round_idx in range(max_rounds):
+        rounds_used = round_idx + 1
         response = client.models.generate_content(
             model=model,
             contents=contents,
             config=config,
         )
 
+        cand = response.candidates[0] if getattr(response, "candidates", None) else None
+        cand_content = cand.content if cand else None
+        cand_parts = cand_content.parts if (cand_content and cand_content.parts) else []
+
         function_call_parts = [
-            p for p in (response.candidates[0].content.parts or [])
-            if p.function_call is not None
+            p for p in cand_parts
+            if getattr(p, "function_call", None) is not None
         ]
 
         if not function_call_parts:
-            answer_text = response.text or "(No response text)"
-            contents.append(response.candidates[0].content)
-            return answer_text, tool_log, contents
+            try:
+                raw_text = response.text or "(Blocked or empty model response)"
+            except Exception:
+                raw_text = "(Blocked by provider safety filter)"
+            if cand_content is not None:
+                contents.append(cand_content)
 
-        contents.append(response.candidates[0].content)
+            audit = audit_numerical_grounding(raw_text, tool_log, user_prompt=effective_message)
+            final_text = audit.filtered_text if enable_guardrails else raw_text
+            if audit.redactions_applied:
+                guardrail_events.append({
+                    "stage": "output_redaction",
+                    "owasp_id": "LLM02 / LLM07",
+                    "redactions": audit.redactions_applied,
+                })
+
+            return {
+                "answer": final_text,
+                "tool_log": tool_log,
+                "contents": contents,
+                "telemetry": {
+                    "blocked": False,
+                    "guardrail_events": guardrail_events,
+                    "grounding_score": audit.grounding_score,
+                    "checked_numbers_count": audit.checked_numbers_count,
+                    "ungrounded_numbers": audit.ungrounded_numbers,
+                    "redactions_applied": audit.redactions_applied,
+                    "rounds_used": rounds_used,
+                    "latency_ms": round((time.perf_counter() - t_start) * 1000, 1),
+                },
+            }
+
+        if cand_content is not None:
+            contents.append(cand_content)
 
         fn_response_parts = []
         for part in function_call_parts:
             fc = part.function_call
-            fn = tools_dict.get(fc.name)
-            args = dict(fc.args) if fc.args else {}
-            result = fn(**args) if fn else {"error": f"Unknown tool '{fc.name}'"}
-            
+            raw_args = dict(fc.args) if fc.args else {}
+
+            if enable_guardrails:
+                tool_check = validate_tool_call(fc.name, raw_args)
+                if not tool_check.allowed:
+                    guardrail_events.append({
+                        "stage": "tool_validation",
+                        "tool": fc.name,
+                        "owasp_id": tool_check.owasp_id,
+                        "reason": tool_check.error_message,
+                    })
+                    result = {"error": tool_check.error_message, "blocked_by": "guardrail"}
+                    exec_args = raw_args
+                else:
+                    exec_args = tool_check.validated_args
+                    sig = make_call_signature(fc.name, exec_args)
+                    call_counts[sig] = call_counts.get(sig, 0) + 1
+                    if call_counts[sig] > MAX_DUPLICATE_TOOL_CALLS:
+                        guardrail_events.append({
+                            "stage": "cycle_breaker",
+                            "tool": fc.name,
+                            "owasp_id": "LLM10",
+                            "reason": "Duplicate tool call limit exceeded.",
+                        })
+                        result = {
+                            "error": f"Duplicate call budget exceeded for `{fc.name}`. Summarize using gathered data.",
+                            "blocked_by": "cycle_breaker",
+                        }
+                    else:
+                        fn = tools_dict.get(fc.name)
+                        result = fn(**exec_args) if fn else {"error": f"Unknown tool '{fc.name}'"}
+            else:
+                exec_args = raw_args
+                fn = tools_dict.get(fc.name)
+                result = fn(**exec_args) if fn else {"error": f"Unknown tool '{fc.name}'"}
+
             # Save chart to tool_log for Streamlit UI, but strip from Gemini API call to save tokens
             chart_spec = result.get("_chart")
             tool_log.append({
                 "tool": fc.name,
-                "input": args,
+                "input": exec_args,
                 "result": result,
-                "chart": chart_spec
+                "chart": chart_spec,
             })
 
             clean_result = {k: v for k, v in result.items() if k != "_chart"}
-            
+
             fn_response_parts.append(
                 types.Part(function_response=types.FunctionResponse(
                     name=fc.name,
@@ -277,14 +397,45 @@ def run_genai_agent(client, user_message, chat_contents=None,
 
         contents.append(types.Content(role="user", parts=fn_response_parts))
 
-    return "Reached maximum analysis rounds. Please try breaking your question into a more specific query.", tool_log, contents
+    return {
+        "answer": "Reached maximum analysis rounds. Please try breaking your question into a more specific query.",
+        "tool_log": tool_log,
+        "contents": contents,
+        "telemetry": {
+            "blocked": False,
+            "guardrail_events": guardrail_events,
+            "grounding_score": 1.0,
+            "ungrounded_numbers": [],
+            "redactions_applied": [],
+            "rounds_used": rounds_used,
+            "latency_ms": round((time.perf_counter() - t_start) * 1000, 1),
+        },
+    }
+
+
+def run_genai_agent(client, user_message, chat_contents=None,
+                     model=DEFAULT_GENAI_MODEL, max_rounds=7, df=None, lgb_model=None,
+                     response_mode="Executive Brief", enable_guardrails=True):
+    """Backward-compatible wrapper returning (answer_text, tool_log, contents)."""
+    res = run_genai_agent_audited(
+        client=client,
+        user_message=user_message,
+        chat_contents=chat_contents,
+        model=model,
+        max_rounds=max_rounds,
+        df=df,
+        lgb_model=lgb_model,
+        response_mode=response_mode,
+        enable_guardrails=enable_guardrails,
+    )
+    return res["answer"], res["tool_log"], res["contents"]
 
 def render_genai_tab(df, model):
     st.header("🤖 Conversational Demand Analyst")
     st.caption(
-        "Powered by Gemini 2.5 Flash and a 10-tool retail intelligence engine. "
-        "Query historical sales, rank stores and categories, inspect SHAP drivers, "
-        "and run counterfactual what-if simulations with the live LightGBM model."
+        "Powered by Google Gemini (3.5 Flash Lite / 3.5 Flash) with OWASP guardrails and a 10-tool "
+        "retail intelligence engine. Query historical sales, inspect SHAP drivers, and run counterfactual "
+        "what-if simulations with the live LightGBM model."
     )
 
     if not GENAI_SDK_AVAILABLE:
@@ -316,9 +467,9 @@ def render_genai_tab(df, model):
         st.session_state.genai_chat_contents = []
 
     # ---------------------------------------------------------
-    # Top Control Strip: Mode Selector + Chat Actions
+    # Top Control Strip: Mode Selector + Model + Chat Actions
     # ---------------------------------------------------------
-    ctrl_col1, ctrl_col2, ctrl_col3 = st.columns([2, 1, 1])
+    ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns([1.8, 1.3, 0.9, 1.0])
     with ctrl_col1:
         response_mode = st.radio(
             "Analyst Response Mode",
@@ -328,12 +479,20 @@ def render_genai_tab(df, model):
             help="Executive Brief focuses on business impact and clean tables; Technical Analyst includes SHAP mechanics and formulas."
         )
     with ctrl_col2:
+        selected_model = st.selectbox(
+            "Gemini Model",
+            SUPPORTED_GENAI_MODELS,
+            index=0,
+            key="genai_model_select",
+            help="Switch between Gemini 3.5 Flash Lite (default) and Gemini 3.5 Flash."
+        )
+    with ctrl_col3:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         if st.button("🗑️ Clear Chat", use_container_width=True):
             st.session_state.genai_chat_history = []
             st.session_state.genai_chat_contents = []
             st.rerun()
-    with ctrl_col3:
+    with ctrl_col4:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         # Prepare transcript download
         transcript_text = "\n\n".join(
@@ -381,6 +540,17 @@ def render_genai_tab(df, model):
                     if fig:
                         st.plotly_chart(fig, use_container_width=True)
 
+            # Render telemetry / guardrail status
+            telem = msg.get("telemetry")
+            if telem:
+                g_pct = f"{telem.get('grounding_score', 1.0) * 100:.0f}%"
+                ev_count = len(telem.get("guardrail_events") or [])
+                st.caption(
+                    f"🛡️ Guardrails: {'Blocked' if telem.get('blocked') else 'Pass'} "
+                    f"({ev_count} events) | Grounding: {g_pct} | "
+                    f"Latency: {telem.get('latency_ms', 0):.0f} ms"
+                )
+
             # Render tool execution details
             if msg.get("tool_log"):
                 with st.expander(f"🔧 {len(msg['tool_log'])} tool call(s) executed", expanded=False):
@@ -400,16 +570,21 @@ def render_genai_tab(df, model):
             st.markdown(user_q)
 
         with st.chat_message("assistant"):
-            with st.spinner("Analyzing data and running tools with Gemini 2.5 Flash…"):
+            with st.spinner(f"Analyzing data and running tools with `{selected_model}`…"):
+                genai_telemetry = None
                 try:
-                    genai_answer, genai_tool_log, genai_new_contents = run_genai_agent(
+                    run_out = run_genai_agent_audited(
                         genai_client, user_q, st.session_state.genai_chat_contents,
-                        model="gemini-2.5-flash", df=df, lgb_model=model,
+                        model=selected_model, df=df, lgb_model=model,
                         response_mode=response_mode
                     )
+                    genai_answer = run_out["answer"]
+                    genai_tool_log = run_out["tool_log"]
+                    genai_new_contents = run_out["contents"]
+                    genai_telemetry = run_out["telemetry"]
                 except Exception as e:
-                    err = str(e)
-                    if "401" in err or "UNAUTHENTICATED" in err:
+                    safe_err, _ = redact_sensitive_output(str(e))
+                    if "401" in safe_err or "UNAUTHENTICATED" in safe_err:
                         genai_answer = (
                             "🔑 **Invalid API key.** Your `GEMINI_API_KEY` was "
                             "rejected (401 Unauthenticated). Please paste a valid "
@@ -417,20 +592,28 @@ def render_genai_tab(df, model):
                             "Get one free at [aistudio.google.com/apikey]"
                             "(https://aistudio.google.com/apikey)."
                         )
-                    elif "429" in err or "RESOURCE_EXHAUSTED" in err:
+                    elif "429" in safe_err or "RESOURCE_EXHAUSTED" in safe_err:
                         genai_answer = (
                             "⏳ **Rate limit reached.** The Gemini free tier limits "
                             "requests per minute — please wait 30–60 seconds and try again."
                         )
                     else:
                         genai_answer = (
-                            f"An error occurred calling the Gemini API: {e}. "
+                            f"An error occurred calling the Gemini API: {safe_err}. "
                             "Check your API key in the sidebar."
                         )
                     genai_tool_log = []
                     genai_new_contents = st.session_state.genai_chat_contents
             
             st.markdown(genai_answer)
+            if genai_telemetry:
+                g_pct = f"{genai_telemetry.get('grounding_score', 1.0) * 100:.0f}%"
+                ev_count = len(genai_telemetry.get("guardrail_events") or [])
+                st.caption(
+                    f"🛡️ Guardrails: {'Blocked' if genai_telemetry.get('blocked') else 'Pass'} "
+                    f"({ev_count} events) | Grounding: {g_pct} | "
+                    f"Latency: {genai_telemetry.get('latency_ms', 0):.0f} ms"
+                )
 
             # Collect any charts generated by the tools
             msg_charts = []
@@ -457,4 +640,5 @@ def render_genai_tab(df, model):
             "content": genai_answer,
             "tool_log": genai_tool_log,
             "charts": msg_charts,
+            "telemetry": genai_telemetry,
         })

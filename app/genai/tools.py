@@ -27,6 +27,16 @@ def _resolve_family_code(family):
             return code
     return None
 
+def _parse_safe_date(value):
+    """Parse YYYY-MM-DD date safely without raising unhandled exceptions."""
+    if value is None:
+        return None, None
+    try:
+        parsed = pd.to_datetime(str(value).strip(), errors="raise")
+        return parsed, None
+    except Exception:
+        return None, f"Invalid date '{value}'. Expected YYYY-MM-DD format."
+
 GENAI_KNOWLEDGE_BASE = [
     "On April 16, 2016, a 7.8-magnitude earthquake struck Ecuador near Pedernales. "
     "Relief efforts in the following weeks led people to donate water and other "
@@ -301,9 +311,15 @@ def build_tools_dict(df, model):
         if state is not None and "state" in data.columns:
             data = data[data["state"].str.lower() == str(state).strip().lower()]
         if start_date is not None:
-            data = data[data["date"] >= pd.to_datetime(start_date)]
+            parsed_start, date_err = _parse_safe_date(start_date)
+            if date_err:
+                return {"error": date_err}
+            data = data[data["date"] >= parsed_start]
         if end_date is not None:
-            data = data[data["date"] <= pd.to_datetime(end_date)]
+            parsed_end, date_err = _parse_safe_date(end_date)
+            if date_err:
+                return {"error": date_err}
+            data = data[data["date"] <= parsed_end]
         if only_holidays and "is_holiday" in data.columns:
             data = data[data["is_holiday"] == 1]
         if only_weekends and "is_weekend" in data.columns:
@@ -453,15 +469,21 @@ def build_tools_dict(df, model):
         if city is not None and "city" in data.columns:
             data = data[data["city"].str.lower() == str(city).strip().lower()]
         if start_date is not None:
-            data = data[data["date"] >= pd.to_datetime(start_date)]
+            parsed_start, date_err = _parse_safe_date(start_date)
+            if date_err:
+                return {"error": date_err}
+            data = data[data["date"] >= parsed_start]
         if end_date is not None:
-            data = data[data["date"] <= pd.to_datetime(end_date)]
+            parsed_end, date_err = _parse_safe_date(end_date)
+            if date_err:
+                return {"error": date_err}
+            data = data[data["date"] <= parsed_end]
 
         clean = data.dropna(subset=MODEL_FEATURES)
         if clean.empty:
             return {"error": "No matching rows found with complete features."}
 
-        sample_n = min(int(sample_size or 200), len(clean))
+        sample_n = max(1, min(int(sample_size or 200), 500, len(clean)))
         sample = clean.sample(n=sample_n, random_state=42)
         X_sample = sample[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
 
@@ -515,7 +537,9 @@ def build_tools_dict(df, model):
             return {"error": f"No data for store {store}, family {FAMILY_NAMES.get(fam_code, fam_code)}."}
 
         if date is not None:
-            target_date = pd.to_datetime(date)
+            target_date, date_err = _parse_safe_date(date)
+            if date_err:
+                return {"error": date_err}
             row = subset[subset["date"] == target_date]
             if row.empty:
                 row = subset.sort_values("date").iloc[-1:] # Fallback to latest
@@ -579,9 +603,15 @@ def build_tools_dict(df, model):
         if city is not None and "city" in df.columns:
             query &= (df["city"].str.lower() == str(city).strip().lower())
         if start_date is not None:
-            query &= (df["date"] >= pd.to_datetime(start_date))
+            parsed_start, date_err = _parse_safe_date(start_date)
+            if date_err:
+                return {"error": date_err}
+            query &= (df["date"] >= parsed_start)
         if end_date is not None:
-            query &= (df["date"] <= pd.to_datetime(end_date))
+            parsed_end, date_err = _parse_safe_date(end_date)
+            if date_err:
+                return {"error": date_err}
+            query &= (df["date"] <= parsed_end)
 
         anom = df[query].copy()
         if anom.empty:
