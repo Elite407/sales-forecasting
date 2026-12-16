@@ -1,4 +1,5 @@
 import math
+import random
 import re
 from typing import Any, Optional
 
@@ -168,6 +169,55 @@ def wilson_confidence_interval(successes: int, n: int, z: float = 1.96) -> tuple
     return (round(max(0.0, center - half_width), 4), round(min(1.0, center + half_width), 4))
 
 
+def bootstrap_kappa_ci(
+    human_labels: list[bool],
+    automated_labels: list[bool],
+    n_resamples: int = 10000,
+    alpha: float = 0.05,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Percentile bootstrap confidence interval for Cohen's kappa.
+
+    Kappa has no simple closed-form interval, and on a 20-sample calibration set the point
+    estimate carries far more uncertainty than a bare "kappa = 1.00" suggests. Resampling
+    cases with replacement exposes that uncertainty honestly.
+
+    Degenerate resamples (every case the same class, so chance agreement p_e = 1) yield an
+    undefined kappa; they are scored 1.0 when the two raters agree on every case and 0.0
+    otherwise, matching the convention used in `compute_calibration_metrics`.
+
+    CAVEAT - read before quoting the interval. When the observed sample contains *zero*
+    disagreements, every resample also contains zero disagreements, so this returns the
+    degenerate interval [1.0, 1.0]. That is an artefact of the bootstrap, not evidence of
+    certainty: a 20-case sample with perfect agreement is still consistent with a true
+    agreement rate as low as ~0.84. For that situation quote
+    `agreement_rate_ci95` (a Wilson interval on the raw agreement count), which stays
+    informative, and treat the kappa interval as uninformative rather than as support.
+    """
+    n = len(human_labels)
+    if n == 0 or n != len(automated_labels):
+        raise ValueError("label lists must be non-empty and of equal length")
+
+    y_true = [int(bool(x)) for x in human_labels]
+    y_pred = [int(bool(x)) for x in automated_labels]
+    rng = random.Random(seed)
+
+    stats: list[float] = []
+    for _ in range(n_resamples):
+        idx = [rng.randrange(n) for _ in range(n)]
+        bt = [y_true[i] for i in idx]
+        bp = [y_pred[i] for i in idx]
+        k = cohen_kappa_score(bt, bp)
+        if math.isnan(k):
+            k = 1.0 if bt == bp else 0.0
+        stats.append(float(k))
+
+    stats.sort()
+    lo = stats[max(0, int((alpha / 2) * n_resamples) - 1)]
+    hi = stats[min(n_resamples - 1, int((1 - alpha / 2) * n_resamples) - 1)]
+    return (round(lo, 4), round(hi, 4))
+
+
 def compute_calibration_metrics(
     human_labels: list[bool],
     automated_labels: list[bool],
@@ -184,10 +234,16 @@ def compute_calibration_metrics(
     if math.isnan(kappa):
         kappa = 1.0 if y_true == y_pred else 0.0
 
+    kappa_lo, kappa_hi = bootstrap_kappa_ci(human_labels, automated_labels)
+
     return {
         "n_samples": len(y_true),
         "agreement_rate": round(float(accuracy_score(y_true, y_pred)), 4),
         "cohens_kappa": round(float(kappa), 4),
+        "cohens_kappa_ci95": [kappa_lo, kappa_hi],
+        "agreement_rate_ci95": list(
+            wilson_confidence_interval(int(sum(int(a == b) for a, b in zip(y_true, y_pred))), len(y_true))
+        ),
         "precision": round(float(precision_score(y_true, y_pred, zero_division=0)), 4),
         "recall": round(float(recall_score(y_true, y_pred, zero_division=0)), 4),
         "f1": round(float(f1_score(y_true, y_pred, zero_division=0)), 4),

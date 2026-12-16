@@ -1,0 +1,389 @@
+"""
+Rebuild the canonical model benchmark on ONE identical national test window.
+
+Why this script exists
+----------------------
+The original benchmark compared models that did not see the same problem:
+
+1. **Information asymmetry.** LightGBM was scored with `sales_lag_1` / `rolling_mean_7`
+   computed from *observed* sales, i.e. one-step-ahead forecasting with ground truth
+   re-fed every day. ARIMA/SARIMA/Prophet produced a single 338-step forecast with no
+   feedback. Lower error for LightGBM was partly a consequence of a richer information
+   set, not only a better model.
+2. **Different test windows.** `data/feature_store.csv` is a 249-date random sample of
+   the dense panel, so the LightGBM test split covered ~50 scattered dates spread over a
+   year. The classical models used 338 *consecutive* national days.
+3. **No naive baseline.** Neither a naive nor a seasonal-naive forecast was reported, so
+   there was no way to tell whether any model beat "assume last week repeats".
+4. **No scale-free metric.** MAPE/SMAPE are unstable on retail data containing zeros.
+
+This script fixes all four. Every model is scored on the identical national daily window
+(2016-09-12 .. 2017-08-15, the window the stored classical forecasts already use), with
+MASE and WMAPE alongside the original metrics.
+
+Outputs
+-------
+- `reports/model_comparison_table.csv` : canonical table, the single source of truth
+- `reports/benchmark_metrics.json`     : same numbers plus run metadata
+
+Run from the repo root:  python scripts/rebuild_benchmark.py
+"""
+
+from __future__ import annotations
+
+import json
+import pickle
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+REPORTS = ROOT / "reports"
+MODELS = ROOT / "models"
+
+SEASONAL_PERIOD = 7
+
+MODEL_FEATURES = [
+    "day_of_week", "month", "is_weekend", "is_month_start", "is_month_end",
+    "month_sin", "month_cos", "dow_sin", "dow_cos",
+    "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
+    "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
+    "expanding_mean_sales", "dcoilwtico",
+    "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
+    "is_holiday",
+]
+
+# Sales-derived features must be recomputed from the (possibly predicted) history.
+# Everything else is known in advance at forecast time and may be used as-is.
+SALES_DERIVED = {
+    "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
+    "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
+    "expanding_mean_sales",
+}
+
+
+# --------------------------------------------------------------------------- metrics
+def compute_metrics(actual: np.ndarray, predicted: np.ndarray, mase_denominator: float) -> dict:
+    """MAE, RMSE, MAPE, SMAPE, WMAPE, MASE for one national forecast."""
+    actual = np.asarray(actual, dtype=float)
+    predicted = np.asarray(predicted, dtype=float)
+    err = actual - predicted
+    abs_err = np.abs(err)
+
+    nonzero = actual != 0
+    mape = float(np.mean(np.abs(err[nonzero] / actual[nonzero])) * 100) if nonzero.any() else float("nan")
+
+    denom = np.abs(actual) + np.abs(predicted)
+    smape_terms = np.where(denom == 0, 0.0, 2.0 * abs_err / np.where(denom == 0, 1.0, denom))
+
+    return {
+        "MAE": float(np.mean(abs_err)),
+        "RMSE": float(np.sqrt(np.mean(err ** 2))),
+        "MAPE": mape,
+        "SMAPE": float(np.mean(smape_terms) * 100),
+        "WMAPE": float(abs_err.sum() / np.abs(actual).sum() * 100),
+        "MASE": float(np.mean(abs_err) / mase_denominator),
+    }
+
+
+def seasonal_naive_mae_in_sample(train_series: np.ndarray, m: int = SEASONAL_PERIOD) -> float:
+    """MASE denominator: in-sample MAE of the seasonal naive forecast on TRAIN only."""
+    train_series = np.asarray(train_series, dtype=float)
+    if len(train_series) <= m:
+        raise ValueError("training series too short for the seasonal period")
+    return float(np.mean(np.abs(train_series[m:] - train_series[:-m])))
+
+
+# ----------------------------------------------------------------------- dense panel
+def build_dense_panel() -> pd.DataFrame:
+    """Load the dense daily panel and rebuild every non-sales-derived feature.
+
+    Feature definitions replicate notebooks/03_feature_engineering.ipynb exactly.
+    """
+    print("Loading dense panel (data/clean_merged.csv)...")
+    df = pd.read_csv(
+        DATA / "clean_merged.csv",
+        parse_dates=["date"],
+        usecols=["date", "store_nbr", "family", "sales", "onpromotion", "dcoilwtico", "is_holiday"],
+    )
+
+    fams = sorted(df["family"].unique())
+    df["family_code"] = df["family"].map({f: i for i, f in enumerate(fams)})
+    df = df.sort_values(["store_nbr", "family_code", "date"]).reset_index(drop=True)
+
+    # Calendar / cyclical
+    df["day_of_week"] = df["date"].dt.dayofweek
+    df["month"] = df["date"].dt.month
+    df["is_weekend"] = df["day_of_week"].isin([5, 6]).astype(int)
+    df["is_month_start"] = df["date"].dt.is_month_start.astype(int)
+    df["is_month_end"] = df["date"].dt.is_month_end.astype(int)
+    df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
+    df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)
+    df["dow_sin"] = np.sin(2 * np.pi * df["day_of_week"] / 7)
+    df["dow_cos"] = np.cos(2 * np.pi * df["day_of_week"] / 7)
+
+    # Promotional features (shift(1) first, exactly as in notebook 03)
+    grp = [df["store_nbr"], df["family_code"]]
+    promo_shifted = df.groupby(["store_nbr", "family_code"])["onpromotion"].shift(1)
+    df["promo_lag_1"] = promo_shifted
+    df["promo_lag_7"] = df.groupby(["store_nbr", "family_code"])["onpromotion"].shift(7)
+    df["promo_rolling_mean_7"] = (
+        promo_shifted.groupby(grp).rolling(7, min_periods=1).mean().reset_index(level=[0, 1], drop=True)
+    )
+
+    df["dcoilwtico"] = df["dcoilwtico"].interpolate().ffill().bfill()
+    return df
+
+
+def panel_to_arrays(df: pd.DataFrame) -> tuple:
+    """Reshape the long panel into (n_series, n_dates) arrays for fast recursive rollout."""
+    dates = np.array(sorted(df["date"].unique()))
+    series_keys = df[["store_nbr", "family_code"]].drop_duplicates().sort_values(
+        ["store_nbr", "family_code"]
+    ).reset_index(drop=True)
+    n_series, n_dates = len(series_keys), len(dates)
+    print(f"Panel: {n_series} series x {n_dates} dates")
+
+    date_idx = {d: i for i, d in enumerate(dates)}
+    key_idx = {(s, f): i for i, (s, f) in enumerate(zip(series_keys["store_nbr"], series_keys["family_code"]))}
+
+    rows = df["date"].map(date_idx).to_numpy()
+    cols = df.set_index(["store_nbr", "family_code"]).index.map(key_idx).to_numpy()
+
+    def to_grid(col: str) -> np.ndarray:
+        grid = np.full((n_series, n_dates), np.nan, dtype=np.float64)
+        grid[cols, rows] = df[col].to_numpy(dtype=np.float64)
+        return grid
+
+    sales = to_grid("sales")
+    exog = {c: to_grid(c) for c in MODEL_FEATURES if c not in SALES_DERIVED}
+
+    if np.isnan(sales).any():
+        raise ValueError("panel is not dense: missing (series, date) sales cells")
+    return dates, sales, exog
+
+
+def sales_features_at(hist: np.ndarray, i: int, running_sum: np.ndarray) -> dict:
+    """Sales-derived features for date index `i`, using only history strictly before `i`.
+
+    `hist[:, :i]` holds actuals in a one-step run and model predictions in a recursive run.
+    Mirrors notebook 03: lags are groupby().shift(k); rolling stats are shift(1) then
+    rolling(w) so the window is sales[i-w : i]; expanding mean is the mean of all prior sales.
+    """
+    feats = {
+        "sales_lag_1": hist[:, i - 1],
+        "sales_lag_7": hist[:, i - 7],
+        "sales_lag_14": hist[:, i - 14],
+        "sales_lag_28": hist[:, i - 28],
+        "expanding_mean_sales": running_sum / i,
+    }
+    for w in (7, 28):
+        window = hist[:, i - w:i]
+        feats[f"rolling_mean_{w}"] = window.mean(axis=1)
+        feats[f"rolling_std_{w}"] = window.std(axis=1, ddof=1)  # pandas .std() default
+    return feats
+
+
+def forecast_national(
+    model,
+    dates: np.ndarray,
+    sales: np.ndarray,
+    exog: dict,
+    test_mask: np.ndarray,
+    recursive: bool,
+) -> pd.Series:
+    """Roll the model forward over the test window and aggregate to a national daily total.
+
+    recursive=False -> one-step-ahead: true sales are re-fed as lags every day.
+    recursive=True  -> genuine multi-step: the model's own predictions become its lags.
+    """
+    hist = sales.copy()
+    test_indices = np.flatnonzero(test_mask)
+    first = test_indices[0]
+
+    # Expanding-mean accumulator over everything strictly before `first`.
+    running_sum = hist[:, :first].sum(axis=1)
+
+    out = {}
+    for i in range(first, hist.shape[1]):
+        feats = sales_features_at(hist, i, running_sum)
+        X = np.column_stack([
+            feats[c] if c in SALES_DERIVED else exog[c][:, i] for c in MODEL_FEATURES
+        ])
+        preds = np.clip(model.predict(X), 0, None)  # sales cannot be negative
+
+        if test_mask[i]:
+            out[pd.Timestamp(dates[i])] = float(preds.sum())
+
+        # Advance history: own predictions (recursive) or ground truth (one-step).
+        running_sum = running_sum + hist[:, i]
+        if recursive and test_mask[i]:
+            hist[:, i] = preds
+
+    return pd.Series(out).sort_index()
+
+
+# ---------------------------------------------------------------------------- driver
+def main() -> None:
+    # --- 1. the shared test window, taken from the stored classical forecasts ----
+    classical = {}
+    for name, fname in [
+        ("ARIMA (4,1,0)", "arima_forecast.csv"),
+        ("SARIMA (2,1,2)(1,1,1)[7]", "sarima_forecast.csv"),
+        ("Prophet + Holidays", "prophet_forecast.csv"),
+    ]:
+        f = pd.read_csv(REPORTS / fname, parse_dates=["date"]).set_index("date").sort_index()
+        classical[name] = f
+
+    reference = classical["SARIMA (2,1,2)(1,1,1)[7]"]
+    window = reference.index
+    print(f"Classical test window: {window.min().date()} .. {window.max().date()} ({len(window)} days)")
+
+    # --- 2. dense panel + model ---------------------------------------------------
+    panel = build_dense_panel()
+    dates, sales, exog = panel_to_arrays(panel)
+
+    with open(MODELS / "lgbm_model.pkl", "rb") as fh:
+        model = pickle.load(fh)
+
+    date_index = pd.DatetimeIndex(dates)
+    test_mask = date_index.isin(window)
+    shared = date_index[test_mask]
+    print(f"Shared scoring window: {len(shared)} days present in BOTH the panel and the forecasts")
+    if len(shared) < len(window):
+        missing = sorted(set(window) - set(shared))
+        print(f"  ({len(missing)} classical date(s) absent from the panel, e.g. "
+              f"{[str(d.date()) for d in missing[:3]]} - store-closure days; excluded from all models)")
+
+    # --- 3. national actuals + MASE denominator -----------------------------------
+    national = pd.Series(sales.sum(axis=0), index=date_index).sort_index()
+    actual = national.loc[shared]
+
+    # Cross-check the panel against the actuals the classical notebooks recorded.
+    drift = float((actual - reference["actual"].reindex(shared)).abs().max())
+    print(f"Max |panel actual - stored actual|: {drift:,.2f}")
+
+    train_national = national.loc[national.index < shared.min()]
+    mase_denom = seasonal_naive_mae_in_sample(train_national.to_numpy())
+    print(f"MASE denominator (in-sample seasonal-naive MAE, m=7): {mase_denom:,.2f}")
+
+    results: dict[str, dict] = {}
+    notes: dict[str, str] = {}
+
+    # --- 4. naive baselines -------------------------------------------------------
+    results["Naive (one-step, y[t-1])"] = compute_metrics(
+        actual.to_numpy(), national.shift(1).loc[shared].to_numpy(), mase_denom)
+    notes["Naive (one-step, y[t-1])"] = "Repeats yesterday. One-step information set."
+
+    results["Seasonal Naive (one-step, y[t-7])"] = compute_metrics(
+        actual.to_numpy(), national.shift(SEASONAL_PERIOD).loc[shared].to_numpy(), mase_denom)
+    notes["Seasonal Naive (one-step, y[t-7])"] = (
+        "Repeats the same weekday last week. THE baseline every forecast must beat.")
+
+    # Frozen-origin seasonal naive: the honest multi-step baseline. From a single origin,
+    # repeat the last observed week forward over the whole horizon with no new data.
+    origin = national.loc[national.index < shared.min()].tail(SEASONAL_PERIOD).to_numpy()
+    horizon = np.arange(len(shared))
+    frozen = origin[horizon % SEASONAL_PERIOD]
+    results["Seasonal Naive (multi-step, frozen origin)"] = compute_metrics(
+        actual.to_numpy(), frozen, mase_denom)
+    notes["Seasonal Naive (multi-step, frozen origin)"] = (
+        "Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.")
+
+    # --- 5. classical models ------------------------------------------------------
+    for name, f in classical.items():
+        results[name] = compute_metrics(
+            actual.to_numpy(), f["predicted"].reindex(shared).to_numpy(), mase_denom)
+        notes[name] = f"National daily series. Single {len(window)}-step forecast, no feedback."
+
+    # --- 6. LightGBM, both information sets ---------------------------------------
+    print("\nLightGBM one-step-ahead (observed lags re-fed daily)...")
+    one_step = forecast_national(model, dates, sales, exog, test_mask, recursive=False)
+    results["LightGBM [National] - one-step"] = compute_metrics(
+        actual.to_numpy(), one_step.loc[shared].to_numpy(), mase_denom)
+    notes["LightGBM [National] - one-step"] = (
+        "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: "
+        "NOT comparable with the classical rows.")
+
+    print(f"LightGBM recursive {len(shared)}-step (own predictions fed back)...")
+    recursive = forecast_national(model, dates, sales, exog, test_mask, recursive=True)
+    results["LightGBM [National] - recursive multi-step"] = compute_metrics(
+        actual.to_numpy(), recursive.loc[shared].to_numpy(), mase_denom)
+    notes["LightGBM [National] - recursive multi-step"] = (
+        "Bottom-up sum, lags rebuilt from the model's own predictions. "
+        "Same information set as the classical rows: THIS is the apples-to-apples comparison.")
+
+    # --- 6b. error vs forecast horizon --------------------------------------------
+    # A 337-step recursive forecast is an extreme horizon. Operationally the model is
+    # used for daily replenishment over days-to-weeks, so measure how error grows with h.
+    print("\nHorizon sweep (recursive rollout from a late origin)...")
+    horizon_rows = []
+    for h in (7, 14, 16, 28, 56):
+        h_mask = np.zeros(len(date_index), dtype=bool)
+        h_mask[-h:] = True
+        h_dates = date_index[h_mask]
+        h_actual = national.loc[h_dates].to_numpy()
+
+        h_one = forecast_national(model, dates, sales, exog, h_mask, recursive=False)
+        h_rec = forecast_national(model, dates, sales, exog, h_mask, recursive=True)
+
+        origin_week = national.loc[national.index < h_dates.min()].tail(SEASONAL_PERIOD).to_numpy()
+        h_naive = origin_week[np.arange(h) % SEASONAL_PERIOD]
+
+        horizon_rows.append({
+            "horizon_days": h,
+            "window_start": str(h_dates.min().date()),
+            "window_end": str(h_dates.max().date()),
+            "lgbm_one_step_MAE": round(float(np.mean(np.abs(h_actual - h_one.to_numpy()))), 2),
+            "lgbm_recursive_MAE": round(float(np.mean(np.abs(h_actual - h_rec.to_numpy()))), 2),
+            "seasonal_naive_frozen_MAE": round(float(np.mean(np.abs(h_actual - h_naive))), 2),
+        })
+        print(f"  h={h:3d}: one-step {horizon_rows[-1]['lgbm_one_step_MAE']:>12,.0f} | "
+              f"recursive {horizon_rows[-1]['lgbm_recursive_MAE']:>12,.0f} | "
+              f"seas-naive {horizon_rows[-1]['seasonal_naive_frozen_MAE']:>12,.0f}")
+
+    horizon_df = pd.DataFrame(horizon_rows)
+    horizon_df["recursive_penalty_x"] = (
+        horizon_df["lgbm_recursive_MAE"] / horizon_df["lgbm_one_step_MAE"]).round(3)
+    horizon_df["beats_seasonal_naive"] = (
+        horizon_df["lgbm_recursive_MAE"] < horizon_df["seasonal_naive_frozen_MAE"])
+    horizon_df.to_csv(REPORTS / "horizon_benchmark.csv", index=False)
+
+    # --- 7. write the canonical table ---------------------------------------------
+    table = pd.DataFrame(results).T
+    table.index.name = "Model"
+    table = table[["MAE", "RMSE", "MAPE", "SMAPE", "WMAPE", "MASE"]].round(4)
+    table["N_test_days"] = len(shared)
+    table["Notes"] = [notes[m] for m in table.index]
+    table = table.sort_values("MAE")
+    table.to_csv(REPORTS / "model_comparison_table.csv")
+
+    payload = {
+        "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "test_window": {"start": str(shared.min().date()), "end": str(shared.max().date()),
+                        "n_days": len(shared)},
+        "mase_denominator_in_sample_seasonal_naive_mae": round(mase_denom, 4),
+        "panel_vs_stored_actual_max_abs_diff": round(drift, 4),
+        "metrics": {m: {k: round(v, 4) for k, v in vals.items()} for m, vals in results.items()},
+        "horizon_sweep": horizon_rows,
+        "notes": notes,
+    }
+    (REPORTS / "benchmark_metrics.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    print("\n" + "=" * 100)
+    print(f"CANONICAL BENCHMARK  |  {len(shared)} national daily test days  "
+          f"({shared.min().date()} .. {shared.max().date()})")
+    print("=" * 100)
+    print(table[["MAE", "RMSE", "MAPE", "SMAPE", "WMAPE", "MASE"]].to_string())
+    print("\nMASE < 1 beats the in-sample seasonal-naive benchmark; MASE > 1 does not.")
+    print("\n--- Error vs forecast horizon ---")
+    print(horizon_df.to_string(index=False))
+    print("\nWrote reports/model_comparison_table.csv, reports/horizon_benchmark.csv "
+          "and reports/benchmark_metrics.json")
+
+
+if __name__ == "__main__":
+    main()

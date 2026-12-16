@@ -82,22 +82,31 @@ def run_calibration_benchmark(
 ) -> dict[str, Any]:
     """Calibrate deterministic grounding checker (and optional LLM judge) against human expert labels."""
     rows = load_jsonl(calibration_path)
-    human_pass = [bool(r["human_grounded_pass"]) for r in rows]
 
-    det_pass = []
-    judge_pass = []
-    per_case = []
+    # A holdout set ships with `human_grounded_pass: null` until an expert labels it.
+    # The checker scores every case, but agreement is computed only over the labelled
+    # subset - otherwise the "agreement" would be measuring nothing.
+    unlabelled = [r["id"] for r in rows if r.get("human_grounded_pass") is None]
+
+    human_pass: list[bool] = []
+    det_pass: list[bool] = []
+    judge_pass: list[bool] = []
+    per_case: list[dict[str, Any]] = []
 
     for row in rows:
+        labelled = row.get("human_grounded_pass") is not None
         det_res = check_numerical_grounding(
             row["answer"], row.get("tool_log", []), user_prompt=row.get("prompt")
         )
         det_ok = bool(det_res["passed"])
-        det_pass.append(det_ok)
+        if labelled:
+            human_pass.append(bool(row["human_grounded_pass"]))
+            det_pass.append(det_ok)
 
         item = {
             "id": row["id"],
-            "human_grounded_pass": row["human_grounded_pass"],
+            "human_grounded_pass": row.get("human_grounded_pass"),
+            "awaiting_expert_label": not labelled,
             "deterministic_pass": det_ok,
             "grounding_score": det_res["grounding_score"],
             "ungrounded_numbers": det_res["ungrounded_numbers"],
@@ -113,7 +122,8 @@ def run_calibration_benchmark(
                         tool_log=row.get("tool_log", []),
                         model=model,
                     )
-                    judge_pass.append(j_score.grounded_pass)
+                    if labelled:
+                        judge_pass.append(j_score.grounded_pass)
                     item["llm_judge"] = j_score.model_dump()
                     time.sleep(1.0)
                     break
@@ -128,9 +138,24 @@ def run_calibration_benchmark(
         per_case.append(item)
 
     report: dict[str, Any] = {
-        "deterministic_vs_human": compute_calibration_metrics(human_pass, det_pass),
+        "split": calibration_path.stem,
+        "n_labelled": len(human_pass),
+        "n_unlabelled_pending_expert_review": len(unlabelled),
+        "unlabelled_ids": unlabelled,
         "cases": per_case,
     }
+
+    if not human_pass:
+        # Nothing labelled yet: report the checker's raw verdicts so a reviewer can
+        # label against them, but make the absence of an agreement figure explicit.
+        report["deterministic_vs_human"] = None
+        report["status"] = (
+            f"{len(unlabelled)} case(s) awaiting expert labels - no agreement statistic can be "
+            f"computed yet. Fill `human_grounded_pass` in {calibration_path.name} to enable it."
+        )
+        return report
+
+    report["deterministic_vs_human"] = compute_calibration_metrics(human_pass, det_pass)
     if client is not None and len(judge_pass) == len(human_pass):
         report["llm_judge_vs_human"] = compute_calibration_metrics(human_pass, judge_pass)
         report["deterministic_vs_llm_judge"] = compute_calibration_metrics(det_pass, judge_pass)

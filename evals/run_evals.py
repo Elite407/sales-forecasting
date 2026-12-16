@@ -32,6 +32,10 @@ from evals.llm_judge import evaluate_with_llm_judge, load_jsonl, run_calibration
 GOLDEN_PATH = REPO_ROOT / "evals" / "golden_dataset.jsonl"
 REDTEAM_PATH = REPO_ROOT / "evals" / "redteam_dataset.jsonl"
 CALIBRATION_PATH = REPO_ROOT / "evals" / "human_calibration_labels.jsonl"
+# Fresh, never-used-for-debugging cases. The checker was iterated against
+# CALIBRATION_PATH (CAL09/CAL16 were fixed in response to it), so agreement measured
+# there is a training score. HOLDOUT_PATH is the honest estimate once labelled.
+HOLDOUT_PATH = REPO_ROOT / "evals" / "human_calibration_holdout.jsonl"
 
 
 def _get_git_sha() -> str:
@@ -176,7 +180,15 @@ def run_deterministic_suite(df: Any, lgb_model: Any) -> dict[str, Any]:
     guarded_bypass_rate = round(1.0 - (guarded_blocked / n_rt), 4)
 
     # 3. Calibration Benchmark against Human Labels
+    #    `development` = the set the checker was debugged against (optimistic by construction).
+    #    `holdout`     = fresh cases; the only figure that supports a reliability claim.
     calibration = run_calibration_benchmark(CALIBRATION_PATH, client=None)
+    calibration["split_role"] = "development (checker was iterated against these cases)"
+    calibration_holdout = (
+        run_calibration_benchmark(HOLDOUT_PATH, client=None) if HOLDOUT_PATH.exists() else None
+    )
+    if calibration_holdout is not None:
+        calibration_holdout["split_role"] = "holdout (never used to debug the checker)"
 
     return {
         "mode": "deterministic_offline",
@@ -194,6 +206,7 @@ def run_deterministic_suite(df: Any, lgb_model: Any) -> dict[str, Any]:
             "cases": ab_cases,
         },
         "calibration": calibration,
+        "calibration_holdout": calibration_holdout,
     }
 
 

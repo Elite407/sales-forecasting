@@ -1,0 +1,128 @@
+{
+  "generated_utc": "2026-12-16T11:47:57+00:00",
+  "test_window": {
+    "start": "2016-09-12",
+    "end": "2017-08-15",
+    "n_days": 337
+  },
+  "mase_denominator_in_sample_seasonal_naive_mae": 82916.131,
+  "panel_vs_stored_actual_max_abs_diff": 0.0,
+  "metrics": {
+    "Naive (one-step, y[t-1])": {
+      "MAE": 159708.8297,
+      "RMSE": 210671.2833,
+      "MAPE": 45.3629,
+      "SMAPE": 18.6806,
+      "WMAPE": 18.8364,
+      "MASE": 1.9261
+    },
+    "Seasonal Naive (one-step, y[t-7])": {
+      "MAE": 108752.9901,
+      "RMSE": 170310.1009,
+      "MAPE": 42.1157,
+      "SMAPE": 12.6119,
+      "WMAPE": 12.8266,
+      "MASE": 1.3116
+    },
+    "Seasonal Naive (multi-step, frozen origin)": {
+      "MAE": 158381.1718,
+      "RMSE": 207231.5439,
+      "MAPE": 39.5176,
+      "SMAPE": 19.1235,
+      "WMAPE": 18.6798,
+      "MASE": 1.9101
+    },
+    "ARIMA (4,1,0)": {
+      "MAE": 151045.4831,
+      "RMSE": 185830.1331,
+      "MAPE": 38.6339,
+      "SMAPE": 17.7982,
+      "WMAPE": 17.8146,
+      "MASE": 1.8217
+    },
+    "SARIMA (2,1,2)(1,1,1)[7]": {
+      "MAE": 86523.7903,
+      "RMSE": 136392.1769,
+      "MAPE": 33.4224,
+      "SMAPE": 10.139,
+      "WMAPE": 10.2048,
+      "MASE": 1.0435
+    },
+    "Prophet + Holidays": {
+      "MAE": 92849.5673,
+      "RMSE": 130777.9764,
+      "MAPE": 35.3025,
+      "SMAPE": 11.4028,
+      "WMAPE": 10.9509,
+      "MASE": 1.1198
+    },
+    "LightGBM [National] - one-step": {
+      "MAE": 93068.181,
+      "RMSE": 131866.7102,
+      "MAPE": 21.4264,
+      "SMAPE": 11.7314,
+      "WMAPE": 10.9767,
+      "MASE": 1.1224
+    },
+    "LightGBM [National] - recursive multi-step": {
+      "MAE": 213431.0219,
+      "RMSE": 249789.6955,
+      "MAPE": 33.0912,
+      "SMAPE": 27.8277,
+      "WMAPE": 25.1725,
+      "MASE": 2.5741
+    }
+  },
+  "horizon_sweep": [
+    {
+      "horizon_days": 7,
+      "window_start": "2017-08-09",
+      "window_end": "2017-08-15",
+      "lgbm_one_step_MAE": 88021.75,
+      "lgbm_recursive_MAE": 116498.99,
+      "seasonal_naive_frozen_MAE": 106725.23
+    },
+    {
+      "horizon_days": 14,
+      "window_start": "2017-08-02",
+      "window_end": "2017-08-15",
+      "lgbm_one_step_MAE": 79313.42,
+      "lgbm_recursive_MAE": 114443.73,
+      "seasonal_naive_frozen_MAE": 119418.65
+    },
+    {
+      "horizon_days": 16,
+      "window_start": "2017-07-31",
+      "window_end": "2017-08-15",
+      "lgbm_one_step_MAE": 71027.43,
+      "lgbm_recursive_MAE": 101667.7,
+      "seasonal_naive_frozen_MAE": 89634.53
+    },
+    {
+      "horizon_days": 28,
+      "window_start": "2017-07-19",
+      "window_end": "2017-08-15",
+      "lgbm_one_step_MAE": 50920.88,
+      "lgbm_recursive_MAE": 73920.7,
+      "seasonal_naive_frozen_MAE": 64610.85
+    },
+    {
+      "horizon_days": 56,
+      "window_start": "2017-06-21",
+      "window_end": "2017-08-15",
+      "lgbm_one_step_MAE": 52976.95,
+      "lgbm_recursive_MAE": 87569.07,
+      "seasonal_naive_frozen_MAE": 75947.71
+    }
+  ],
+  "notes": {
+    "Naive (one-step, y[t-1])": "Repeats yesterday. One-step information set.",
+    "Seasonal Naive (one-step, y[t-7])": "Repeats the same weekday last week. THE baseline every forecast must beat.",
+    "Seasonal Naive (multi-step, frozen origin)": "Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.",
+    "ARIMA (4,1,0)": "National daily series. Single 338-step forecast, no feedback.",
+    "SARIMA (2,1,2)(1,1,1)[7]": "National daily series. Single 338-step forecast, no feedback.",
+    "Prophet + Holidays": "National daily series. Single 338-step forecast, no feedback.",
+    "LightGBM [National] - one-step": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows.",
+    "LightGBM [National] - recursive multi-step": "Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
+  }
+}
