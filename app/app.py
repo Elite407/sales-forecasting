@@ -34,7 +34,8 @@ from app.tabs import (
     category_trends,
     classical_models,
     shap_explainer,
-    model_comparison
+    model_comparison,
+    evals_safety,
 )
 from app.genai import agent
 from app.genai.agent import _validate_gemini_key, _get_gemini_api_key
@@ -181,9 +182,9 @@ def main():
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)
 
     # ---------------------------------------------------------
-    # 7 Dashboard Tabs
+    # 8 Dashboard Tabs
     # ---------------------------------------------------------
-    tab_overview, tab_explore, tab_categories, tab_classical, tab_shap, tab_compare, tab_genai = st.tabs(
+    tab_overview, tab_explore, tab_categories, tab_classical, tab_shap, tab_compare, tab_genai, tab_evals = st.tabs(
         [
             "🏠 Overview",
             "🔎 Forecast Explorer",
@@ -192,6 +193,7 @@ def main():
             "🧠 SHAP Explainer",
             "📊 Model Comparison",
             "🤖 GenAI Analyst",
+            "🛡️ AI Evals & Safety",
         ]
     )
 
@@ -215,6 +217,9 @@ def main():
 
     with tab_genai:
         agent.render_genai_tab(df, model)
+
+    with tab_evals:
+        evals_safety.render()
 
     st.divider()
     st.caption(

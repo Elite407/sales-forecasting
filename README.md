@@ -85,6 +85,11 @@ Conversational assistant connected to the feature store via 10 Pydantic-validate
 
 ---
 
+### Tab 8: AI Evals & Safety Harness
+Interactive dashboard tab displaying live A/B red-team bypass reductions (`87.5% → 0.0%` offline, `50.0% → 0.0%` live), calibration confusion matrix (**Cohen's $\kappa = 1.00$**), live functional tool-routing metrics, OWASP/MITRE ATLAS threat model, and an interactive offline guardrail sandbox (prompt-injection testing, Pydantic argument gate, and output redaction/grounding).
+
+---
+
 ## 🏗️ System Architecture
 
 ```mermaid

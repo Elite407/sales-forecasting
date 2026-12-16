@@ -16,6 +16,8 @@ PROPHET_SUMMARY_PATH = os.path.join(REPO_ROOT, "reports", "prophet_summary.json"
 ARIMA_FORECAST_PATH = os.path.join(REPO_ROOT, "reports", "arima_forecast.csv")
 SARIMA_FORECAST_PATH = os.path.join(REPO_ROOT, "reports", "sarima_forecast.csv")
 PROPHET_FORECAST_PATH = os.path.join(REPO_ROOT, "reports", "prophet_forecast.csv")
+EVAL_REPORT_PATH = os.path.join(REPO_ROOT, "reports", "eval_report.json")
+THREAT_MODEL_PATH = os.path.join(REPO_ROOT, "notes", "THREAT_MODEL.md")
 
 # Exact feature order the trained LightGBM Booster expects.
 MODEL_FEATURES = [
