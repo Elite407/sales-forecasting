@@ -21,7 +21,8 @@ THREAT_MODEL_PATH = os.path.join(REPO_ROOT, "notes", "THREAT_MODEL.md")
 
 # Exact feature order the trained LightGBM Booster expects.
 MODEL_FEATURES = [
-    "day_of_week", "month", "is_weekend", "is_month_start", "is_month_end",
+    "day_of_week", "month", "day_of_month", "is_weekend",
+    "is_month_start", "is_month_end", "is_payday", "days_since_payday",
     "month_sin", "month_cos", "dow_sin", "dow_cos",
     "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
@@ -34,9 +35,12 @@ MODEL_FEATURES = [
 FEATURE_LABELS = {
     "day_of_week": "day of the week",
     "month": "month of year",
+    "day_of_month": "day of the month",
     "is_weekend": "weekend flag",
     "is_month_start": "start-of-month flag",
     "is_month_end": "end-of-month flag",
+    "is_payday": "payday flag (15th / month-end quincena)",
+    "days_since_payday": "days since the last payday",
     "month_sin": "seasonal month position (sin)",
     "month_cos": "seasonal month position (cos)",
     "dow_sin": "seasonal weekday position (sin)",

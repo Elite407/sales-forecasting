@@ -47,7 +47,8 @@ MODELS = ROOT / "models"
 SEASONAL_PERIOD = 7
 
 MODEL_FEATURES = [
-    "day_of_week", "month", "is_weekend", "is_month_start", "is_month_end",
+    "day_of_week", "month", "day_of_month", "is_weekend",
+    "is_month_start", "is_month_end", "is_payday", "days_since_payday",
     "month_sin", "month_cos", "dow_sin", "dow_cos",
     "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
@@ -116,10 +117,15 @@ def build_dense_panel() -> pd.DataFrame:
 
     # Calendar / cyclical
     df["day_of_week"] = df["date"].dt.dayofweek
+    df["day_of_month"] = df["date"].dt.day
     df["month"] = df["date"].dt.month
     df["is_weekend"] = df["day_of_week"].isin([5, 6]).astype(int)
     df["is_month_start"] = df["date"].dt.is_month_start.astype(int)
     df["is_month_end"] = df["date"].dt.is_month_end.astype(int)
+    # Quincena paydays: the 15th and the last calendar day of the month.
+    df["is_payday"] = ((df["day_of_month"] == 15) | (df["is_month_end"] == 1)).astype(int)
+    df["days_since_payday"] = np.where(
+        df["day_of_month"] >= 15, df["day_of_month"] - 15, df["day_of_month"]).astype(int)
     df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
     df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)
     df["dow_sin"] = np.sin(2 * np.pi * df["day_of_week"] / 7)

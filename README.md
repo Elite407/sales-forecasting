@@ -184,7 +184,7 @@ Every model is scored on **one identical national daily window** —
 337 days, 2016-09-12 to 2017-08-15 — by `scripts/rebuild_benchmark.py`.
 The canonical table lives in `reports/model_comparison_table.csv`; this is a copy of it.
 
-| Model | Information set | MAE | RMSE | MAPE | WMAPE | MASE |
+| Model | Information set | MAE | RMSE | MAPE&nbsp;† | WMAPE | MASE |
 |---|---|---:|---:|---:|---:|---:|
 | **SARIMA(2,1,2)(1,1,1)₇** | multi-step, no feedback | **86,523.79** | 136,392.18 | 33.42% | 10.20% | **1.04** |
 | Prophet + Holidays | multi-step, no feedback | 92,849.57 | 130,777.98 | 35.30% | 10.95% | 1.12 |
@@ -198,6 +198,13 @@ The canonical table lives in `reports/model_comparison_table.csv`; this is a cop
 **MASE** is the ratio of a model's MAE to the in-sample seasonal-naive (lag-7) MAE of 82,916.
 It is scale-free and defined when sales are zero, which MAPE is not. **MASE < 1 beats the
 seasonal-naive benchmark; every model here is above 1.**
+
+> **† MAPE is reported for completeness only — do not rank models by it.** MAPE divides by the
+> actual value, so on days when national sales collapse toward zero (e.g. 1 January, roughly
+> 1–2% of a normal day) a single day's percentage error can run into the thousands of percent
+> and dominate the mean. That is exactly why SARIMA shows a ~33% MAPE but a ~10% WMAPE on the
+> same forecast. **WMAPE** (error weighted by volume) and **MASE** are the metrics used to
+> rank models here. See `reports/BENCHMARK_CORRECTION.md`.
 
 ### Error against forecast horizon
 
