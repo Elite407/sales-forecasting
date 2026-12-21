@@ -22,13 +22,13 @@ THREAT_MODEL_PATH = os.path.join(REPO_ROOT, "notes", "THREAT_MODEL.md")
 # Exact feature order the trained LightGBM Booster expects.
 MODEL_FEATURES = [
     "day_of_week", "month", "day_of_month", "is_weekend",
-    "is_month_start", "is_month_end", "is_payday", "days_since_payday",
+    "is_month_start", "is_month_end", "is_payday", "is_day_after_payday", "days_since_payday",
     "month_sin", "month_cos", "dow_sin", "dow_cos",
     "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
-    "expanding_mean_sales", "dcoilwtico",
+    "expanding_mean_sales", "dcoilwtico", "onpromotion",
     "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
-    "is_holiday",
+    "is_holiday", "is_closed", "is_earthquake_period",
 ]
 
 # Plain-English labels used in the SHAP anomaly narrative
@@ -40,6 +40,7 @@ FEATURE_LABELS = {
     "is_month_start": "start-of-month flag",
     "is_month_end": "end-of-month flag",
     "is_payday": "payday flag (15th / month-end quincena)",
+    "is_day_after_payday": "day-after-payday flag (16th / 1st)",
     "days_since_payday": "days since the last payday",
     "month_sin": "seasonal month position (sin)",
     "month_cos": "seasonal month position (cos)",
@@ -58,7 +59,10 @@ FEATURE_LABELS = {
     "promo_lag_1": "on-promotion flag, 1 day earlier",
     "promo_lag_7": "on-promotion flag, 7 days earlier",
     "promo_rolling_mean_7": "7-day rolling promo intensity",
+    "onpromotion": "items on promotion that day (known in advance)",
     "is_holiday": "local/regional holiday flag",
+    "is_closed": "store-closure flag (e.g. 25 December)",
+    "is_earthquake_period": "2016 Pedernales earthquake aftermath flag",
     "is_national_holiday": "national holiday flag",
     "days_to_next_holiday": "days until next holiday",
     "is_anomaly": "flagged-anomaly indicator",

@@ -48,13 +48,13 @@ SEASONAL_PERIOD = 7
 
 MODEL_FEATURES = [
     "day_of_week", "month", "day_of_month", "is_weekend",
-    "is_month_start", "is_month_end", "is_payday", "days_since_payday",
+    "is_month_start", "is_month_end", "is_payday", "is_day_after_payday", "days_since_payday",
     "month_sin", "month_cos", "dow_sin", "dow_cos",
     "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
-    "expanding_mean_sales", "dcoilwtico",
+    "expanding_mean_sales", "dcoilwtico", "onpromotion",
     "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
-    "is_holiday",
+    "is_holiday", "is_closed", "is_earthquake_period",
 ]
 
 # Sales-derived features must be recomputed from the (possibly predicted) history.
@@ -105,11 +105,15 @@ def build_dense_panel() -> pd.DataFrame:
     Feature definitions replicate notebooks/03_feature_engineering.ipynb exactly.
     """
     print("Loading dense panel (data/clean_merged.csv)...")
+    wanted = {"date", "store_nbr", "family", "sales", "onpromotion",
+              "dcoilwtico", "is_holiday", "is_closed"}
     df = pd.read_csv(
         DATA / "clean_merged.csv",
         parse_dates=["date"],
-        usecols=["date", "store_nbr", "family", "sales", "onpromotion", "dcoilwtico", "is_holiday"],
+        usecols=lambda c: c in wanted,   # is_closed is absent in pre-fix data
     )
+    if "is_closed" not in df.columns:
+        df["is_closed"] = 0
 
     fams = sorted(df["family"].unique())
     df["family_code"] = df["family"].map({f: i for i, f in enumerate(fams)})
@@ -122,10 +126,17 @@ def build_dense_panel() -> pd.DataFrame:
     df["is_weekend"] = df["day_of_week"].isin([5, 6]).astype(int)
     df["is_month_start"] = df["date"].dt.is_month_start.astype(int)
     df["is_month_end"] = df["date"].dt.is_month_end.astype(int)
-    # Quincena paydays: the 15th and the last calendar day of the month.
+    # Quincena paydays: the 15th and the last calendar day of the month; the real
+    # lift is the day after (16th / 1st). days_since_payday is 0 on both paydays.
     df["is_payday"] = ((df["day_of_month"] == 15) | (df["is_month_end"] == 1)).astype(int)
+    df["is_day_after_payday"] = ((df["day_of_month"] == 16) |
+                                 (df["date"].dt.is_month_start)).astype(int)
     df["days_since_payday"] = np.where(
-        df["day_of_month"] >= 15, df["day_of_month"] - 15, df["day_of_month"]).astype(int)
+        df["is_month_end"] == 1, 0,
+        np.where(df["day_of_month"] >= 15, df["day_of_month"] - 15, df["day_of_month"])).astype(int)
+    # Pedernales earthquake aftermath (demand shock, separate from holidays).
+    df["is_earthquake_period"] = (
+        (df["date"] >= "2016-04-16") & (df["date"] <= "2016-05-15")).astype(int)
     df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
     df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)
     df["dow_sin"] = np.sin(2 * np.pi * df["day_of_week"] / 7)
@@ -140,7 +151,10 @@ def build_dense_panel() -> pd.DataFrame:
         promo_shifted.groupby(grp).rolling(7, min_periods=1).mean().reset_index(level=[0, 1], drop=True)
     )
 
-    df["dcoilwtico"] = df["dcoilwtico"].interpolate().ffill().bfill()
+    # Forward-fill only (no interpolation): the last known price is what a forecaster
+    # has; interpolation would peek at the next trading day (M9). bfill only seeds the
+    # single leading gap with the first known price.
+    df["dcoilwtico"] = df["dcoilwtico"].ffill().bfill()
     return df
 
 
