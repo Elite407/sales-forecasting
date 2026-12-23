@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-23T12:08:34+00:00",
+  "generated_utc": "2026-12-23T15:58:22+00:00",
   "test_window": {
     "start": "2016-09-12",
     "end": "2017-08-15",
@@ -25,52 +25,52 @@
       "MASE": 1.3111
     },
     "Seasonal Naive (multi-step, frozen origin)": {
-      "MAE": 107961.2224,
-      "RMSE": 161635.5589,
+      "MAE": 104951.2543,
+      "RMSE": 151867.7219,
       "MAPE": 36.0129,
-      "SMAPE": 13.2779,
-      "WMAPE": 12.771,
-      "MASE": 1.3062
+      "SMAPE": 12.6862,
+      "WMAPE": 12.4149,
+      "MASE": 1.2698
     },
     "ARIMA (7,1,0)": {
-      "MAE": 133053.3502,
-      "RMSE": 183864.0448,
+      "MAE": 132986.7311,
+      "RMSE": 183859.9655,
       "MAPE": 16.1676,
-      "SMAPE": 16.319,
-      "WMAPE": 15.7392,
-      "MASE": 1.6098
+      "SMAPE": 15.7273,
+      "WMAPE": 15.7313,
+      "MASE": 1.609
     },
     "SARIMA (1,0,1)(0,1,1)[7]": {
-      "MAE": 107762.1674,
+      "MAE": 107762.1666,
       "RMSE": 148840.0351,
       "MAPE": 11.6726,
-      "SMAPE": 13.268,
+      "SMAPE": 12.6763,
       "WMAPE": 12.7474,
       "MASE": 1.3038
     },
     "Prophet": {
-      "MAE": 82462.8034,
-      "RMSE": 108580.8259,
+      "MAE": 81464.2176,
+      "RMSE": 107017.5269,
       "MAPE": 17.8214,
-      "SMAPE": 10.6131,
-      "WMAPE": 9.7547,
-      "MASE": 0.9977
+      "SMAPE": 10.0214,
+      "WMAPE": 9.6366,
+      "MASE": 0.9856
     },
     "LightGBM [National] - one-step": {
-      "MAE": 47981.5009,
-      "RMSE": 85949.2798,
-      "MAPE": 5.3015,
-      "SMAPE": 6.0334,
-      "WMAPE": 5.6758,
-      "MASE": 0.5805
+      "MAE": 45016.2856,
+      "RMSE": 65698.782,
+      "MAPE": 5.0269,
+      "SMAPE": 5.0379,
+      "WMAPE": 5.3251,
+      "MASE": 0.5447
     },
     "LightGBM [National] - recursive multi-step": {
-      "MAE": 109346.5875,
-      "RMSE": 144091.6614,
-      "MAPE": 13.1581,
-      "SMAPE": 13.3126,
-      "WMAPE": 12.9349,
-      "MASE": 1.323
+      "MAE": 194830.3559,
+      "RMSE": 220686.0525,
+      "MAPE": 23.6053,
+      "SMAPE": 20.7139,
+      "WMAPE": 23.0469,
+      "MASE": 2.3573
     }
   },
   "horizon_sweep": [
@@ -78,49 +78,49 @@
       "horizon_days": 7,
       "window_start": "2017-08-09",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 50101.81,
-      "lgbm_recursive_MAE": 53412.94,
+      "lgbm_one_step_MAE": 52702.75,
+      "lgbm_recursive_MAE": 57026.55,
       "seasonal_naive_frozen_MAE": 106725.23
     },
     {
       "horizon_days": 14,
       "window_start": "2017-08-02",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 47670.22,
-      "lgbm_recursive_MAE": 75713.1,
+      "lgbm_one_step_MAE": 51392.23,
+      "lgbm_recursive_MAE": 82122.35,
       "seasonal_naive_frozen_MAE": 119418.65
     },
     {
       "horizon_days": 16,
       "window_start": "2017-07-31",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 48423.28,
-      "lgbm_recursive_MAE": 77140.3,
+      "lgbm_one_step_MAE": 52730.05,
+      "lgbm_recursive_MAE": 57321.17,
       "seasonal_naive_frozen_MAE": 89634.53
     },
     {
       "horizon_days": 28,
       "window_start": "2017-07-19",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 40195.83,
-      "lgbm_recursive_MAE": 46084.47,
+      "lgbm_one_step_MAE": 42236.43,
+      "lgbm_recursive_MAE": 50478.07,
       "seasonal_naive_frozen_MAE": 64610.85
     },
     {
       "horizon_days": 56,
       "window_start": "2017-06-21",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 33665.9,
-      "lgbm_recursive_MAE": 41609.4,
+      "lgbm_one_step_MAE": 34972.28,
+      "lgbm_recursive_MAE": 49078.48,
       "seasonal_naive_frozen_MAE": 75947.71
     }
   ],
   "rolling_16_day": [
     {
       "Model": "LightGBM (bottom-up, recursive)",
-      "MAE": 56687.09,
-      "WMAPE": 6.7017,
-      "Bias": -12048.08,
+      "MAE": 49625.65,
+      "WMAPE": 5.8669,
+      "Bias": -7253.7,
       "Beats_seasonal_naive": "19 of 21",
       "p_vs_seasonal_naive": 0.0001,
       "Interval_95_coverage": null,
@@ -133,38 +133,38 @@
       "WMAPE": 9.496,
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
-      "p_vs_seasonal_naive": 0.0046,
-      "Interval_95_coverage": 95.2,
+      "p_vs_seasonal_naive": 0.0042,
+      "Interval_95_coverage": 95.5,
       "forecasts": 21,
       "days_scored": 336
     },
     {
       "Model": "Prophet",
-      "MAE": 84080.67,
-      "WMAPE": 9.9402,
-      "Bias": -22330.1,
+      "MAE": 83107.01,
+      "WMAPE": 9.8251,
+      "Bias": -23303.76,
       "Beats_seasonal_naive": "15 of 21",
-      "p_vs_seasonal_naive": 0.0553,
-      "Interval_95_coverage": 96.4,
+      "p_vs_seasonal_naive": 0.0548,
+      "Interval_95_coverage": 96.7,
       "forecasts": 21,
       "days_scored": 336
     },
     {
       "Model": "ARIMA (7,1,0)",
-      "MAE": 98609.95,
-      "WMAPE": 11.6579,
-      "Bias": -18184.48,
+      "MAE": 97735.27,
+      "WMAPE": 11.5545,
+      "Bias": -19059.16,
       "Beats_seasonal_naive": "11 of 21",
-      "p_vs_seasonal_naive": 0.1207,
-      "Interval_95_coverage": 96.4,
+      "p_vs_seasonal_naive": 0.1194,
+      "Interval_95_coverage": 96.7,
       "forecasts": 21,
       "days_scored": 336
     },
     {
       "Model": "Seasonal naive",
-      "MAE": 113979.47,
-      "WMAPE": 13.475,
-      "Bias": -7298.17,
+      "MAE": 110648.15,
+      "WMAPE": 13.0811,
+      "Bias": -10629.5,
       "Beats_seasonal_naive": "",
       "p_vs_seasonal_naive": null,
       "Interval_95_coverage": null,
@@ -172,7 +172,7 @@
       "days_scored": 336
     }
   ],
-  "rolling_top_two_p_value": 0.0029,
+  "rolling_top_two_p_value": 0.0005,
   "notes": {
     "Naive (one-step, y[t-1])": "Repeats yesterday. One-step information set.",
     "Seasonal Naive (one-step, y[t-7])": "Repeats the same weekday last week. THE baseline every forecast must beat.",

@@ -131,3 +131,23 @@ def test_dashboard_renders_without_errors(dataset, lgbm_model):
     assert shown["Model Predicted"] == f"{predicted:,.0f}"
     # One-step and blind forecasts are not comparable, so the headline must name its horizon.
     assert "16-Day-Ahead MAE" in shown
+
+
+def test_closed_days_never_enter_the_lags_as_zero_and_25_december_is_forecast_as_zero():
+    import sys
+
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import national_models as nm
+    import rebuild_benchmark as rb
+
+    days = pd.date_range("2016-12-11", "2017-01-05")
+    closed = np.array([[(d.month, d.day) in ((12, 25), (1, 1)) for d in days]])
+    sales = np.where(closed, 0.0, 100.0 + np.arange(len(days)))
+    hist = sales.copy()
+    rb.replace_closed_days(hist, closed, range(len(days)))
+    at = {d.strftime("%m-%d"): i for i, d in enumerate(days)}
+    assert hist[0, at["12-25"]] == hist[0, at["01-01"]] == sales[0, at["12-18"]]
+    assert (hist[~closed] == sales[~closed]).all()
+
+    fc = nm.zero_when_closed(pd.DataFrame({"predicted": 5.0}, index=days))["predicted"]
+    assert fc["2016-12-25"] == 0 and (fc.drop(pd.Timestamp("2016-12-25")) == 5).all()

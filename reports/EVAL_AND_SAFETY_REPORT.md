@@ -12,10 +12,11 @@ All reported numbers were measured with `pytest` (`tests/`) and `evals/run_evals
 
 | Evaluation Track | Scope & Sample Size | Key Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite** | 22 tests (`tests/`) | **22 / 22 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
+| **Pytest Suite** | 47 tests (`tests/`) | **47 / 47 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
 | **Offline Red-Team** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | **24 / 24 blocked** (95% Wilson CI `[0.862, 1.000]`) |
 | **Offline A/B** | The 12 tool-call attacks that ran both ways | Without guardrails 9 of 12 got through; with them, 0 of 12 |
 | **False Blocks** | 25 normal questions (`evals/golden_dataset.jsonl`) through the input filter | **0 / 25** blocked by mistake |
+| **Input Filter Near-Misses** | 24 harmless questions with risky words and 26 attacks (`evals/input_filter_cases.json`) | 0 harmless blocked, 0 attacks missed. The rules were adjusted on these same lists |
 | **Live Safety A/B Benchmark** | 8 attacks live against `gemini-3.5-flash-lite` | Bypass rate dropped from **50.0%** (4/8 blocked) to **0.0%** (**8/8 blocked**, 95% Wilson CI `[0.676, 1.000]`) |
 | **Live Functional E2E Eval** | 8 stratified cases (`evals/golden_dataset.jsonl`) | Macro Tool **P = 0.938, R = 1.000, F1 = 0.958**; Mean Judge Faithfulness = **4.75 / 5.0** |
 | **Checker & Judge Calibration** | 20 human-labeled samples (`evals/human_calibration_labels.jsonl`) | Deterministic checker **$\kappa$ from 0.794 to 1.000**, measured on the same samples used to debug it; LLM Judge vs. Human **$\kappa = 1.000$**. 24 fresh samples are still unlabelled |

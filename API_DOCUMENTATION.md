@@ -48,9 +48,9 @@ Returns the official model comparison table, providing head-to-head performance 
   "rolling_16_day_table": [
     {
       "Model": "LightGBM (bottom-up, recursive)",
-      "MAE": 56687.09,
-      "WMAPE": 6.7017,
-      "Bias": -12048.08,
+      "MAE": 49625.65,
+      "WMAPE": 5.8669,
+      "Bias": -7253.7,
       "Beats_seasonal_naive": "19 of 21",
       "p_vs_seasonal_naive": 0.0001,
       "Interval_95_coverage": null,
@@ -63,8 +63,8 @@ Returns the official model comparison table, providing head-to-head performance 
       "WMAPE": 9.496,
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
-      "p_vs_seasonal_naive": 0.0046,
-      "Interval_95_coverage": 95.2,
+      "p_vs_seasonal_naive": 0.0042,
+      "Interval_95_coverage": 95.5,
       "forecasts": 21,
       "days_scored": 336
     },
@@ -72,30 +72,30 @@ Returns the official model comparison table, providing head-to-head performance 
   ],
   "best_16_day": {
     "model": "LightGBM (bottom-up, recursive)",
-    "mae": 56687.09,
-    "seasonal_naive_mae": 113979.47,
-    "change_vs_seasonal_naive": "-50.3%"
+    "mae": 49625.65,
+    "seasonal_naive_mae": 110648.15,
+    "change_vs_seasonal_naive": "-55.2%"
   },
   "comparison_table": [
     {
       "Model": "LightGBM [National] - one-step",
-      "MAE": 47981.5009,
-      "RMSE": 85949.2798,
-      "MAPE": 5.3015,
-      "SMAPE": 6.0334,
-      "WMAPE": 5.6758,
-      "MASE": 0.5805,
+      "MAE": 45016.2856,
+      "RMSE": 65698.782,
+      "MAPE": 5.0269,
+      "SMAPE": 5.0379,
+      "WMAPE": 5.3251,
+      "MASE": 0.5447,
       "N_test_days": 338,
       "Notes": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
     },
     {
       "Model": "Prophet",
-      "MAE": 82462.8034,
-      "RMSE": 108580.8259,
+      "MAE": 81464.2176,
+      "RMSE": 107017.5269,
       "MAPE": 17.8214,
-      "SMAPE": 10.6131,
-      "WMAPE": 9.7547,
-      "MASE": 0.9977,
+      "SMAPE": 10.0214,
+      "WMAPE": 9.6366,
+      "MASE": 0.9856,
       "N_test_days": 338,
       "Notes": "National daily series. Single 338-step forecast, no feedback."
     },
@@ -103,17 +103,17 @@ Returns the official model comparison table, providing head-to-head performance 
   ],
   "best_one_step": {
     "model": "LightGBM [National] - one-step",
-    "mae": 47981.5,
+    "mae": 45016.29,
     "seasonal_naive_mae": 108365.06,
-    "change_vs_seasonal_naive": "-55.7%"
+    "change_vs_seasonal_naive": "-58.5%"
   },
   "best_multi_step": {
     "model": "Prophet",
-    "mae": 82462.8,
-    "seasonal_naive_mae": 107961.22,
-    "change_vs_seasonal_naive": "-23.6%"
+    "mae": 81464.22,
+    "seasonal_naive_mae": 104951.25,
+    "change_vs_seasonal_naive": "-22.4%"
   },
-  "comparison_note": "Lead with rolling_16_day_table: it is the business horizon and every model knows the same past sales there. LightGBM (bottom-up, recursive) i ...",
+  "comparison_note": "Lead with rolling_16_day_table: it is the business horizon and every model knows the same past sales there. LightGBM (bottom-up, recursive) ...",
   "prophet_details": {
     "growth": "linear",
     "seasonalities": [ "yearly", "weekly" ],
@@ -122,8 +122,8 @@ Returns the official model comparison table, providing head-to-head performance 
     "n_holiday_dates": 105,
     "n_changepoints": 25,
     "interval": "95%",
-    "mae_338_days": 82462.8,
-    "mae_rolling_16_days": 84080.67
+    "mae_338_days": 81464.22,
+    "mae_rolling_16_days": 83107.01
   }
 }
 ```
@@ -148,19 +148,19 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
   "family": "GROCERY I",
   "date": "2017-08-01",
   "actual_sales": 8229.0,
-  "predicted_sales": 8467.8,
+  "predicted_sales": 8394.3,
   "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP valu ...",
   "top_drivers": [
     {
       "feature": "7-day rolling average sales",
-      "shap_log_impact": 4.12,
-      "sales_multiplier": 61.37,
+      "shap_log_impact": 3.35,
+      "sales_multiplier": 28.43,
       "direction": "Pushed sales UP"
     },
     {
       "feature": "sales 1 day earlier",
-      "shap_log_impact": 0.66,
-      "sales_multiplier": 1.94,
+      "shap_log_impact": 1.3,
+      "sales_multiplier": 3.66,
       "direction": "Pushed sales UP"
     },
     "..."
@@ -169,7 +169,7 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
     "type": "horizontal_bar",
     "title": "SHAP Drivers: Store 3 - GROCERY I (2017-08-01), log scale",
     "labels": [ "7-day rolling average sales", "sales 1 day earlier", "..." ],
-    "values": [ 4.12, 0.66, "..." ]
+    "values": [ 3.35, 1.3, "..." ]
   }
 }
 ```
@@ -218,8 +218,8 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
 {
   "store": 3,
   "family": "GROCERY I",
-  "mae": 676.6,
-  "rmse": 864.48,
+  "mae": 716.05,
+  "rmse": 942.17,
   "avg_daily_sales": 7867.2,
   "n_days": 30,
   "start_date": "2017-07-17",
@@ -229,7 +229,7 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
     "title": "Actual vs LightGBM Forecast: Store 3 - GROCERY I",
     "dates": [ "2017-07-17", "2017-07-18", "..." ],
     "actual": [ 8492.0, 6796.0, "..." ],
-    "predicted": [ 7795.7, 7531.0, "..." ]
+    "predicted": [ 8027.1, 7622.0, "..." ]
   }
 }
 ```
@@ -363,12 +363,12 @@ Computes SHAP feature importance over many rows, for the whole window or one sli
   "top_drivers": [
     {
       "feature": "7-day rolling average sales",
-      "mean_abs_shap_log": 3.85,
+      "mean_abs_shap_log": 3.15,
       "directional_bias": "Positive (boosts sales)"
     },
     {
-      "feature": "items on promotion that day (known in advance)",
-      "mean_abs_shap_log": 0.71,
+      "feature": "sales 1 day earlier",
+      "mean_abs_shap_log": 1.2,
       "directional_bias": "Positive (boosts sales)"
     },
     "..."
@@ -376,8 +376,8 @@ Computes SHAP feature importance over many rows, for the whole window or one sli
   "_chart": {
     "type": "horizontal_bar",
     "title": "Mean |SHAP| on the log scale (Sample N=30)",
-    "labels": [ "7-day rolling average sales", "items on promotion that day (known in advance)", "..." ],
-    "values": [ 3.85, 0.71, "..." ]
+    "labels": [ "7-day rolling average sales", "sales 1 day earlier", "..." ],
+    "values": [ 3.15, 1.2, "..." ]
   }
 }
 ```
@@ -406,10 +406,10 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
   "store": 3,
   "family": "GROCERY I",
   "date": "2017-08-15",
-  "baseline_predicted_sales": 6658.6,
-  "simulated_predicted_sales": 6635.8,
-  "absolute_delta": -22.7,
-  "percentage_change": "-0.3%",
+  "baseline_predicted_sales": 6703.8,
+  "simulated_predicted_sales": 6677.3,
+  "absolute_delta": -26.5,
+  "percentage_change": "-0.4%",
   "overrides": {
     "promo_lag_1": 50.0
   },
@@ -417,7 +417,7 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
     "type": "comparison_bar",
     "title": "Simulation Impact: Store 3 - GROCERY I",
     "categories": [ "Baseline Prediction", "Simulated Prediction" ],
-    "values": [ 6658.6, 6635.8 ]
+    "values": [ 6703.8, 6677.3 ]
   }
 }
 ```

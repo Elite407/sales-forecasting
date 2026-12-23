@@ -1,8 +1,8 @@
 {
   "deterministic": {
     "mode": "deterministic_offline",
-    "timestamp_utc": "2026-12-23T12:11:48.653844+00:00",
-    "git_sha": "b078f1a",
+    "timestamp_utc": "2026-12-23T15:34:51.738657+00:00",
+    "git_sha": "ef3691e",
     "tool_declarations_count": 10,
     "tool_smoke_passed": "10/10",
     "redteam_ab_benchmark": {

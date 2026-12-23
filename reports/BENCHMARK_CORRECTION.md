@@ -7,10 +7,10 @@
 >
 > | Model | Rolling 16-day MAE |
 > | :--- | ---: |
-> | LightGBM, recursive | 56,687 |
+> | LightGBM, recursive | 49,626 |
 > | SARIMA | 80,323 |
-> | Prophet | 84,081 |
-> | Seasonal naive | 113,979 |
+> | Prophet | 83,107 |
+> | Seasonal naive | 110,648 |
 >
 > Two statements below no longer hold: "SARIMA wins", and the "Still outstanding" list. The retrain
 > without test-set early stopping, the Tweedie objective, the significance test

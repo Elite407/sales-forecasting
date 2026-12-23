@@ -6,7 +6,7 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
 
 *   **Type:** one global LightGBM regressor for all 1,782 store × product-family series
 *   **Objective:** Tweedie (variance power 1.2), which suits sales that are never negative and often zero
-*   **Size:** 359 trees, 63 leaves, learning rate 0.05. These settings were not tuned.
+*   **Size:** 295 trees, 63 leaves, learning rate 0.05. These settings were not tuned.
 *   **Inputs:** 31 numeric features. Store and product family are not inputs; the model knows a series only through its own sales history.
 *   **Trained:** 23 December 2026, with `notebooks/07_lightgbm_forecasting.ipynb`
 *   **License:** MIT
@@ -28,7 +28,8 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
     *   25 December and 1 January are marked as closed days. Special events, such as football matches, have their own flag.
     *   Holidays are matched to each store by city and state, and moved holidays count on their new date.
     *   Days before a product was first sold in a store are left out of training. The first weeks after a launch are kept, with empty lags.
-    *   Lags and rolling statistics use only earlier days.
+    *   Lags and rolling statistics use only earlier days. In the lags, a closed day gets the same weekday one week earlier instead of 0.
+    *   25 December is always forecast as 0.
 
 ## Results
 
@@ -36,22 +37,23 @@ National daily totals. The headline is 21 rolling 16-day forecasts, where every 
 
 | Setting | LightGBM MAE | Seasonal naive MAE | Best other model |
 | :--- | ---: | ---: | ---: |
-| **16 days ahead, rolling** | **56,687** (WMAPE 6.7%) | 113,979 | 80,323 (SARIMA) |
-| One day ahead (sees sales up to yesterday) | 47,982 (WMAPE 5.7%) | 108,365 | not tested |
-| One 338-day forecast | 109,347 (WMAPE 12.9%) | 107,961 | 82,463 (Prophet) |
+| **16 days ahead, rolling** | **49,626** (WMAPE 5.9%) | 110,648 | 80,323 (SARIMA) |
+| One day ahead (sees sales up to yesterday) | 45,016 (WMAPE 5.3%) | 108,365 | not tested |
+| One 338-day forecast | 194,830 (WMAPE 23.0%) | 104,951 | 81,464 (Prophet) |
 
-*   Over 16 days, the error is 50% below the seasonal naive and 29% below SARIMA (p = 0.003). LightGBM also uses planned promotions, which SARIMA does not see.
-*   Per store and family, one-day-ahead WMAPE over the last 30 test days is 12.9%. The national figure for the same days is 4.6%.
-*   In the first 28 days after a launch, one-day-ahead WMAPE is 16.6%. For series older than a year it is 13.8%.
+*   Over 16 days, the error is 55% below the seasonal naive and 38% below SARIMA (p = 0.0005). LightGBM also uses planned promotions, which SARIMA does not see.
+*   Per store and family, one-day-ahead WMAPE over the last 30 test days is 12.9%. The national figure for the same days is 4.9%.
+*   In the first 28 days after a launch, one-day-ahead WMAPE is 15.6%. For series older than a year it is 13.7%.
 
 Results are not broken down by store type, region or product family.
 
 ## What drives the forecasts
 
-SHAP values are on the log scale because of the Tweedie objective, so read them as multipliers, not units. The 7-day average of sales is by far the strongest input, followed by same-day promotions and the long-run average of the series. SHAP describes how the model works, not what causes sales.
+SHAP values are on the log scale because of the Tweedie objective, so read them as multipliers, not units. The 7-day average of sales is the strongest input (about half of the total SHAP effect), followed by yesterday's sales (19%) and same-day promotions (6%). SHAP describes how the model works, not what causes sales.
 
 ## Limitations
 
+*   **Not for long forecasts.** Over one 338-day forecast it feeds on its own predictions and does worse than the seasonal naive.
 *   **One test year.** All results come from September 2016 to August 2017.
 *   **No uncertainty range.** It gives single forecasts without intervals.
 *   **Slightly low on average.** The 16-day forecasts are about 1% too low.

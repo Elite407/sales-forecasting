@@ -15,7 +15,7 @@ import rebuild_benchmark as rb
 
 PARAMS = {"objective": "tweedie", "tweedie_variance_power": 1.2, "learning_rate": 0.05, "num_leaves": 63,
           "min_child_samples": 20, "verbosity": -1, "seed": 42}
-TREES = 359
+TREES = 359  # the tree count of the shipped model when this was decided
 
 
 def training_rows(sales, exog, stop, closed_lag):

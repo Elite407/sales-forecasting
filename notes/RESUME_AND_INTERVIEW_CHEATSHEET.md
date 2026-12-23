@@ -11,11 +11,11 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Data | 3,000,888 daily rows, 54 stores × 33 product families = 1,782 series, 22 cities |
 | Period | 1 January 2013 to 15 August 2017 |
 | Test window | 338 days, 12 September 2016 to 15 August 2017 |
-| Model | One LightGBM model, Tweedie objective, 31 features, 359 trees |
-| **16 days ahead, 21 rolling forecasts** | **LightGBM MAE 56,687 vs 113,979 for seasonal naive: 50% lower** |
-| Same test, other models | SARIMA 80,323, Prophet 84,081, ARIMA 98,610. LightGBM vs SARIMA: 29% lower, p = 0.003 |
-| One day ahead | LightGBM MAE 47,982 vs 108,365 for seasonal naive: 55.7% lower (SMAPE 6.0% vs 13.2%) |
-| One 338-day forecast | Prophet 82,463, SARIMA 107,762, seasonal naive 107,961, LightGBM 109,347 |
+| Model | One LightGBM model, Tweedie objective, 31 features, 295 trees |
+| **16 days ahead, 21 rolling forecasts** | **LightGBM MAE 49,626 vs 110,648 for seasonal naive: 55% lower** |
+| Same test, other models | SARIMA 80,323, Prophet 83,107, ARIMA 97,735. LightGBM vs SARIMA: 38% lower, p = 0.0005 |
+| One day ahead | LightGBM MAE 45,016 vs 108,365 for seasonal naive: 58.5% lower (SMAPE 5.0% vs 13.2%) |
+| One 338-day forecast | Prophet 81,464, seasonal naive 104,951, SARIMA 107,762, ARIMA 132,987, LightGBM 194,830 (worst) |
 | Red-team tests | 24 of 24 offline attacks blocked; 0 of 25 normal questions blocked |
 | Earthquake, April 2016 | +17–45% in GROCERY I, BEVERAGES and CLEANING |
 | Payday | About +13% the day after, about +2% on the day itself |
@@ -25,7 +25,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Old claim | Why it is wrong |
 | :--- | :--- |
 | "LightGBM beats SARIMA by 49.3%" or "43,947 MAE" | It averaged 5 test days, and LightGBM saw the previous day's real sales while SARIMA did not |
-| "LightGBM is best at every horizon" | Over one 338-day forecast it only matches the seasonal naive, and Prophet is best |
+| "LightGBM is best at every horizon" | Over one 338-day forecast it is the worst model, and Prophet is best |
 | "3.4M records" or "23 features" | 3.0M rows and 31 features |
 | "+300% after the earthquake" or "+14.8% on paydays" | Neither can be reproduced from the data |
 | "Native categorical features" | The model has none. Store and family only enter through each series' own sales history |
@@ -38,8 +38,8 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### Option A: Machine learning
 **Retail Sales Forecasting** | *Python, LightGBM, Statsmodels, Prophet, SHAP, Streamlit*
-- Built a LightGBM model forecasting daily sales for 54 stores × 33 product families (3M rows); cut 16-day-ahead national error (MAE) by 50% versus a seasonal-naive baseline and 29% versus SARIMA across 21 rolling forecasts.
-- Benchmarked ARIMA, SARIMA, Prophet and LightGBM on the same rolling forecasts, chose every setting on training data only, and tested the gap between models for significance (p = 0.003).
+- Built a LightGBM model forecasting daily sales for 54 stores × 33 product families (3M rows); cut 16-day-ahead national error (MAE) by 55% versus a seasonal-naive baseline and 38% versus SARIMA across 21 rolling forecasts.
+- Benchmarked ARIMA, SARIMA, Prophet and LightGBM on the same rolling forecasts, chose every setting on training data only, and tested the gap between models for significance (p = 0.0005).
 - Found and withdrew an earlier 49% improvement claim after tracing it to a 5-day test sample and unequal information.
 
 ### Option B: Applied GenAI
@@ -58,17 +58,19 @@ Every number here comes from the December 2026 retrain and can be checked in the
 >
 > *Scale:* SARIMA forecasts one national series. LightGBM forecasts 1,782 store-and-family series, so I add its forecasts up to the national total before comparing.
 >
-> *Information:* both know real sales only up to the day before each 16-day forecast. After that, LightGBM has to feed on its own predictions. Over 21 forecasts it scores 56,687, SARIMA 80,323, and the seasonal naive 113,979. The gap to SARIMA is significant, p = 0.003.
+> *Information:* both know real sales only up to the day before each 16-day forecast. After that, LightGBM has to feed on its own predictions. Over 21 forecasts it scores 49,626, SARIMA 80,323, and the seasonal naive 110,648. The gap to SARIMA is significant, p = 0.0005.
 >
 > One difference remains: LightGBM also sees planned promotions for each store and product, and SARIMA does not. That is part of why it wins, and it's realistic, because a retailer knows its promotions in advance."
 
 ### 2. "Is LightGBM better at every horizon?"
 
-> "No. It wins at 16 days, which is what a store needs. But on one 338-day forecast it scores 109,347, about the same as the seasonal naive, and Prophet is best at 82,463. LightGBM leans on the 7-day average of sales. In a long forecast that average is built from its own predictions, so errors feed back in."
+> "No. It wins at 16 days, which is what a store needs. But on one 338-day forecast it scores 194,830, the worst of all, while the seasonal naive gets 104,951 and Prophet is best at 81,464. LightGBM leans on the 7-day average and on yesterday's sales. In a long forecast both come from its own predictions, so errors build up. I accepted that, because I chose the model on 16-day forecasts."
+>
+> *If they ask what improved it:* "Closed days. On 26 December the model saw 'yesterday sold 0' and forecast half of the real sales. I replaced closed days in the lags with the same weekday a week earlier. On training days, the error on the day after a closure fell from about 602,000 to 51,000, so I kept it."
 
 ### 3. "Is your interval or your error suspicious anywhere?"
 
-> "It was. My first SARIMA forecast 8% too low, and its 95% interval contained all 338 values, so it was far too wide. The cause was fitting sales in raw units: the optimiser said it had converged, but a parameter never moved. I switched to log sales, chose the order on training days only, and built intervals from rolling forecast errors. Now they cover 95 to 96% of the days. SARIMA is still about 5% too low on average, and I list that as a limitation."
+> "It was. My first SARIMA forecast 8% too low, and its 95% interval contained all 338 values, so it was far too wide. The cause was fitting sales in raw units: the optimiser said it had converged, but a parameter never moved. I switched to log sales, chose the order on training days only, and built intervals from rolling forecast errors. Now they cover 95 to 97% of the days. SARIMA is still about 5% too low on average, and I list that as a limitation."
 
 ### 4. "You once claimed 49.3% better than SARIMA. What happened?"
 

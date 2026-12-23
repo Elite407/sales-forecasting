@@ -32,18 +32,18 @@ sees real sales up to the day before each forecast starts, and nothing after it.
 
 | Model | MAE | WMAPE | Average error (bias) | Beats seasonal naive | 95% interval covers |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **LightGBM** | **56,687** | 6.7% | -12,048 | 19 of 21 | – |
-| SARIMA (1,0,1)(0,1,1)₇ | 80,323 | 9.5% | -40,220 | 18 of 21 | 95.2% |
-| Prophet | 84,081 | 9.9% | -22,330 | 15 of 21 | 96.4% |
-| ARIMA (7,1,0) | 98,610 | 11.7% | -18,184 | 11 of 21 | 96.4% |
-| Seasonal naive | 113,979 | 13.5% | -7,298 | – | – |
+| **LightGBM** | **49,626** | 5.9% | -7,254 | 19 of 21 | – |
+| SARIMA (1,0,1)(0,1,1)₇ | 80,323 | 9.5% | -40,220 | 18 of 21 | 95.5% |
+| Prophet | 83,107 | 9.8% | -23,304 | 15 of 21 | 96.7% |
+| ARIMA (7,1,0) | 97,735 | 11.6% | -19,059 | 11 of 21 | 96.7% |
+| Seasonal naive | 110,648 | 13.1% | -10,630 | – | – |
 
-**What this says:** LightGBM's error is **50% below the seasonal naive** and 29% below SARIMA. Its lead over SARIMA is
-statistically significant (paired t-test over the 21 forecasts, p = 0.003). SARIMA and Prophet are tied (p = 0.58).
-LightGBM also uses planned promotions per store and product, which the national models do not see.
+**What this says:** LightGBM's error is **55% below the seasonal naive** and 38% below SARIMA. Its lead over SARIMA is
+statistically significant (paired t-test over the 21 forecasts, p = 0.0005). SARIMA and Prophet are tied (p = 0.70).
+LightGBM also uses planned promotions per store and product, which the national models do not see. Every model forecasts 0 for 25 December, when all stores are closed.
 
-**One day ahead**, LightGBM reaches an MAE of 47,982, against 108,365 for the seasonal naive with the same information
-(−55.7%). That number is not comparable with the 16-day table.
+**One day ahead**, LightGBM reaches an MAE of 45,016, against 108,365 for the seasonal naive with the same information
+(−58.5%). That number is not comparable with the 16-day table.
 
 An earlier version of this README claimed LightGBM reached 43,947 MAE, a 49.3% reduction
 against SARIMA. That figure was real but **computed over just 5 national daily observations**
@@ -55,12 +55,12 @@ consecutive days. It is withdrawn. See `reports/BENCHMARK_CORRECTION.md`.
 1. **Two alignment problems, not one.** Classical models fit the national aggregate (1 series);
    operations need store × family forecasts (1,782 series). Summing LightGBM bottom-up
    ($\hat{Y}_{t}^{\text{nat}} = \sum_{s}\sum_{f}\hat{y}_{s,f,t}$) aligns the **scale** — and
-   on the last 30 test days, WMAPE falls from 12.9% per store and family to 4.6% nationally,
+   on the last 30 test days, WMAPE falls from 12.9% per store and family to 4.9% nationally,
    because store-level errors partly cancel out. But scale is only half of it: the **information** must
    match too. Re-feeding observed lags makes LightGBM a one-step forecaster, while the classical
    models forecast the whole horizon blind. The canonical benchmark above reports both, and the
    like-for-like row is the recursive one.
-2. **Leakage-Safe Feature Store (verified, not asserted):** 31 engineered features. `notebooks/08` audits `sales_lag_1` and `rolling_mean_7` against the full daily panel and confirms that neither one uses the current day. The other lag and rolling columns are built the same way but are not audited. Strictly 1-day shifted autoregressive lags (`sales_lag_1`, `sales_lag_7`, `sales_lag_14`, `sales_lag_28`), 7-day and 28-day rolling window statistics (computed on launch/closure-masked sales), cyclical sine/cosine calendar harmonics, quincena payday and day-after-payday flags, same-day and lagged promotional signals, and holiday / special-event / closure / earthquake indicators.
+2. **Leakage-Safe Feature Store (verified, not asserted):** 31 engineered features. `notebooks/08` audits `sales_lag_1` and `rolling_mean_7` against the full daily panel and confirms that neither one uses the current day. The other lag and rolling columns are built the same way but are not audited. Strictly 1-day shifted autoregressive lags (`sales_lag_1`, `sales_lag_7`, `sales_lag_14`, `sales_lag_28`; a closed day is replaced by the same weekday one week earlier, a rule chosen on training days in `scripts/check_closed_day_lags.py`), 7-day and 28-day rolling window statistics (computed on launch/closure-masked sales), cyclical sine/cosine calendar harmonics, quincena payday and day-after-payday flags, same-day and lagged promotional signals, and holiday / special-event / closure / earthquake indicators.
 3. **Macro Shock Attribution:** Quantified demand response to external shocks: the April 16, 2016 7.8M Pedernales earthquake (a measured **+17–45% lift** in GROCERY I, BEVERAGES and CLEANING over a pre-quake baseline, with the same 2016 calendar window in 2015 as a control), crude oil price swings (WTI forward-filled, and shifted so a forecast only uses the previous day's price), and biweekly public-sector quincena paydays (**~+13% on the day _after_ payday**, ~+2% on the payday itself, controlling for weekday and month).
 4. **Tool-Calling GenAI Agent & Guardrails:** Integrated `gemini-3.5-flash-lite` (upgraded from `gemini-2.5-flash` after API deprecation) with 10 native Python tools (`query_sales_summary`, `simulate_what_if`, `scan_top_anomalies`, etc.), Pydantic v2 parameter validation, OWASP LLM Top 10 prompt-injection/exfiltration guardrails (`app/genai/guardrails.py`), and a number check that rewrites or withholds answers with unsupported figures.
 5. **Reproducible Eval & Red-Team Harness (`evals/`, `tests/`):** Built a deterministic + LLM-as-judge evaluation suite checked against 20 human-labelled samples (**Cohen's $\kappa = 1.00$** on the same samples used to debug the checker), `promptfoo` integration (`promptfooconfig.yaml`), and a red-team suite. The guardrails block **24 of 24** offline attacks (95% Wilson CI 86–100%). These are the project's own test cases, not proof against every attack. In a live test on `gemini-3.5-flash-lite`, they blocked **8 of 8** attacks, against 4 of 8 without them.
@@ -186,18 +186,18 @@ The source is `reports/model_comparison_table.csv`.
 
 | Model | Information | MAE | RMSE | MAPE&nbsp;† | WMAPE | MASE |
 |---|---|---:|---:|---:|---:|---:|
-| **LightGBM, one day ahead** | sees true sales to t−1 | 47,982 | 85,949 | 5.3% | 5.7% | 0.58 |
+| **LightGBM, one day ahead** | sees true sales to t−1 | 45,016 | 65,699 | 5.0% | 5.3% | 0.54 |
 | Seasonal naive, y[t−7] | sees true sales to t−1 | 108,365 | 170,484 | 12.1% | 12.8% | 1.31 |
 | Naive, y[t−1] | sees true sales to t−1 | 165,347 | 227,751 | 45.6% | 19.6% | 2.00 |
-| Prophet | 338 days, no feedback | 82,463 | 108,581 | 17.8% | 9.8% | 1.00 |
+| Prophet | 338 days, no feedback | 81,464 | 107,018 | 17.8% | 9.6% | 0.99 |
+| Seasonal naive, frozen origin | 338 days, no feedback | 104,951 | 151,868 | 36.0% | 12.4% | 1.27 |
 | SARIMA (1,0,1)(0,1,1)₇ | 338 days, no feedback | 107,762 | 148,840 | 11.7% | 12.7% | 1.30 |
-| Seasonal naive, frozen origin | 338 days, no feedback | 107,961 | 161,636 | 36.0% | 12.8% | 1.31 |
-| LightGBM, recursive | 338 days, no feedback | 109,347 | 144,092 | 13.2% | 12.9% | 1.32 |
-| ARIMA (7,1,0) | 338 days, no feedback | 133,053 | 183,864 | 16.2% | 15.7% | 1.61 |
+| ARIMA (7,1,0) | 338 days, no feedback | 132,987 | 183,860 | 16.2% | 15.7% | 1.61 |
+| LightGBM, recursive | 338 days, no feedback | 194,830 | 220,686 | 23.6% | 23.0% | 2.36 |
 
-Over 338 days, Prophet is best, and its lead over SARIMA is significant (Diebold-Mariano p = 0.002–0.031,
-`scripts/compare_multistep_models.py`). LightGBM only matches the seasonal naive there, because it has to live on its own
-forecasts for 11 months. The models were chosen for 16-day forecasts, not for this one.
+Over 338 days, Prophet is best, and its lead over SARIMA is significant (Diebold-Mariano p = 0.003–0.034,
+`scripts/compare_multistep_models.py`). LightGBM is worst there: it lives on its own forecasts for 11 months, so small errors add up. Do not use it that far ahead.
+The models were chosen for 16-day forecasts, not for this one.
 
 **MASE** is the ratio of a model's MAE to the seasonal-naive (lag-7) MAE on the training years, 82,651.
 It is scale-free and defined when sales are zero, which MAPE is not. It does **not** compare models with
@@ -218,23 +218,24 @@ so `reports/horizon_benchmark.csv` measures how error grows with h:
 
 | Horizon | LightGBM one-step MAE | LightGBM recursive MAE | Seasonal naive MAE | Recursive penalty |
 |---:|---:|---:|---:|---:|
-| 7 d | 50,102 | 53,413 | 106,725 | 1.07× |
-| 14 d | 47,670 | 75,713 | 119,419 | 1.59× |
-| 16 d | 48,423 | 77,140 | 89,635 | 1.59× |
-| 28 d | 40,196 | 46,084 | 64,611 | 1.15× |
-| 56 d | 33,666 | 41,609 | 75,948 | 1.24× |
+| 7 d | 52,703 | 57,027 | 106,725 | 1.08× |
+| 14 d | 51,392 | 82,122 | 119,419 | 1.60× |
+| 16 d | 52,730 | 57,321 | 89,635 | 1.09× |
+| 28 d | 42,236 | 50,478 | 64,611 | 1.20× |
+| 56 d | 34,972 | 49,078 | 75,948 | 1.40× |
 
-Recursive rollout costs a **1.07–1.59× error penalty** over one-step, and still beats a frozen
+Recursive rollout costs a **1.08–1.60× error penalty** over one-step, and still beats a frozen
 seasonal naive at all five horizons tested. Each horizon is a single window ending 2017-08-15, so
 the rolling 16-day table is the better evidence.
 
 ### Known limitations
 
 - **Every model forecasts too low.** Over the 16-day forecasts, SARIMA is about 5% too low on average, Prophet 3% and LightGBM 1%.
-- **LightGBM has no intervals.** ARIMA, SARIMA and Prophet have 95% intervals that cover 95–96% of the days; LightGBM gives single numbers.
+- **LightGBM is not for long forecasts.** It is best at 16 days, but its error over one 338-day forecast is almost twice the seasonal naive's.
+- **LightGBM has no intervals.** ARIMA, SARIMA and Prophet have 95% intervals that cover 95–97% of the days; LightGBM gives single numbers.
 - **The classical models leave some pattern behind.** Their residuals still fail the Ljung-Box test at lags 7 to 28.
 - **Some information is not equal.** LightGBM sees planned promotions per store and product; the national models do not.
-- **New stores are harder.** In a series' first 28 days, one-day-ahead WMAPE is 16.6%, against 11.7–13.8% later.
+- **New stores are harder.** In a series' first 28 days, one-day-ahead WMAPE is 15.6%, against 11.8–13.7% later.
 - **Untuned hyperparameters.** `num_leaves=63`, `learning_rate=0.05` were not searched.
 - **The red-team suite is small.** The guardrails block all 24 attacks (95% Wilson CI [0.862, 1.000]) and none of the 25 normal
   test questions. Both sets were written for this project, and no case tests indirect prompt injection.
@@ -298,9 +299,10 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **22 / 22 passed** |
-| **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **23 blocked, 1 flagged only** (95% CI for blocking: `[0.798, 0.993]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **47 / 47 passed** |
+| **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
+| **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |
 | **Live Red-Team A/B (`n=8`)** | Live `gemini-3.5-flash-lite` A/B attacks | **8 of 8 blocked**, against 4 of 8 without guardrails (16 December 2026) |
 | **Live Functional E2E (`n=8`)** | Single-tool, multi-step, what-if, refusal | Macro Tool **P = 0.938, R = 1.000, F1 = 0.958**; Mean Judge Faithfulness = **4.75 / 5.0** |
 | **Human Calibration (`n=20`)** | Grounding checker & LLM judge vs. human labels | Checker **$\kappa = 0.794 \to 1.000$** on the samples used to debug it; LLM Judge **$\kappa = 1.000$** |

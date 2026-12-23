@@ -9,6 +9,6 @@
   "n_holiday_dates": 105,
   "n_changepoints": 25,
   "interval": "95%",
-  "mae_338_days": 82462.8,
-  "mae_rolling_16_days": 84080.67
+  "mae_338_days": 81464.22,
+  "mae_rolling_16_days": 83107.01
 }

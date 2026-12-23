@@ -1,9 +1,9 @@
 Model,MAE,RMSE,MAPE,SMAPE,WMAPE,MASE,N_test_days,Notes
-LightGBM [National] - one-step,47981.5009,85949.2798,5.3015,6.0334,5.6758,0.5805,338,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
-Prophet,82462.8034,108580.8259,17.8214,10.6131,9.7547,0.9977,338,"National daily series. Single 338-step forecast, no feedback."
-"SARIMA (1,0,1)(0,1,1)[7]",107762.1674,148840.0351,11.6726,13.268,12.7474,1.3038,338,"National daily series. Single 338-step forecast, no feedback."
-"Seasonal Naive (multi-step, frozen origin)",107961.2224,161635.5589,36.0129,13.2779,12.771,1.3062,338,Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.
+LightGBM [National] - one-step,45016.2856,65698.782,5.0269,5.0379,5.3251,0.5447,338,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
+Prophet,81464.2176,107017.5269,17.8214,10.0214,9.6366,0.9856,338,"National daily series. Single 338-step forecast, no feedback."
+"Seasonal Naive (multi-step, frozen origin)",104951.2543,151867.7219,36.0129,12.6862,12.4149,1.2698,338,Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.
+"SARIMA (1,0,1)(0,1,1)[7]",107762.1666,148840.0351,11.6726,12.6763,12.7474,1.3038,338,"National daily series. Single 338-step forecast, no feedback."
 "Seasonal Naive (one-step, y[t-7])",108365.0628,170483.8765,12.0722,13.1628,12.8187,1.3111,338,Repeats the same weekday last week. THE baseline every forecast must beat.
-LightGBM [National] - recursive multi-step,109346.5875,144091.6614,13.1581,13.3126,12.9349,1.323,338,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
-"ARIMA (7,1,0)",133053.3502,183864.0448,16.1676,16.319,15.7392,1.6098,338,"National daily series. Single 338-step forecast, no feedback."
+"ARIMA (7,1,0)",132986.7311,183859.9655,16.1676,15.7273,15.7313,1.609,338,"National daily series. Single 338-step forecast, no feedback."
 "Naive (one-step, y[t-1])",165347.3879,227751.1658,45.5981,19.7532,19.5593,2.0005,338,Repeats yesterday. One-step information set.
+LightGBM [National] - recursive multi-step,194830.3559,220686.0525,23.6053,20.7139,23.0469,2.3573,338,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
