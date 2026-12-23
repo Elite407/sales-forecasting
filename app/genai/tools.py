@@ -7,7 +7,7 @@ import numpy as np
 import streamlit as st
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from .families import match_family
-from ..data_loader import benchmark_summary, load_comparison, load_json_artifact
+from ..data_loader import benchmark_summary, load_comparison, load_json_artifact, load_rolling, top_two_sentence
 from ..config import MODEL_FEATURES, FEATURE_LABELS, FAMILY_NAMES, PROPHET_SUMMARY_PATH, STORES_PATH
 
 def _resolve_family_code(family):
@@ -67,7 +67,7 @@ GENAI_KNOWLEDGE_BASE = [
 
     "Public sector wages in Ecuador are paid on the 15th and on the last day of "
     "each month (the bi-monthly 'quincena'), which produces a recurring sales bump "
-    "of approximately +10% to +15% in the days immediately following those paydays.",
+    "of about 13% on the day after payday, and little on the payday itself.",
 
     "Ecuador has used the US dollar as its official currency since 2000, so sales "
     "figures in this dataset are not affected by local currency devaluation risk "
@@ -79,21 +79,11 @@ GENAI_KNOWLEDGE_BASE = [
 
     "December is the strongest seasonal period in this dataset across most "
     "product families, especially GROCERY I, BEVERAGES, and LIQUOR/WINE/BEER, "
-    "consistent with Christmas and New Year retail demand.",
+    "consistent with Christmas and New Year retail demand. ",
 
-    "Rows flagged `is_anomaly = 1` in this pipeline are statistically detected "
-    "outliers identified by an Isolation Forest model (contamination = 2% over the full history), not "
-    "confirmed data-quality errors. The detector favours big product families with many promotions: in the "
-    "dashboard's 30-day window 6.1% of rows are flagged and 47% of those are GROCERY I, so a flag does not prove unusual demand.",
-
-    "LightGBM in this project is trained at granular row level (store x product family x "
-    "day across 1,782 series), while ARIMA, SARIMA, and Prophet are all fit on the national daily "
-    "aggregate. To achieve apples-to-apples evaluation, LightGBM row predictions are summed "
-    "bottom-up: Y_hat_nat = sum(y_hat_s,f,t). On one shared 338-day window LightGBM one step ahead has MAE 48,208, "
-    "55.5% below the one-step seasonal naive (108,365). It sees true sales up to yesterday, so it is not "
-    "comparable with the models that forecast the whole window blind. Among those, SARIMA (MAE 94,592) and Prophet (97,145) "
-    "are statistically tied, and LightGBM as a recursive multi-step forecast scores 107,900. An earlier claim that LightGBM beat SARIMA by "
-    "49.3% was withdrawn: it averaged only five test days and ignored that difference in information.",
+    "Rows flagged `is_anomaly = 1` in this pipeline are statistical outliers found by an Isolation Forest, not confirmed "
+    "data errors. Sales and promotions are both compared with the same store and family's own previous 28 days, so a flag means "
+    "unusual for that series, not a big product family. Series that sell again after 28 empty days are flagged by a simple rule.",
 
     "Back-to-school shopping season in Ecuador falls at different times in "
     "different regions — around April-May on the coast and around August-"
@@ -118,10 +108,26 @@ GENAI_KNOWLEDGE_BASE = [
     "and rolling statistics (7-day and 28-day rolling means and standard deviations) are strictly "
     "shifted by 1 day to prevent lookahead target leakage.",
 
-    "Classical time series models: ARIMA(4,1,0) serves as an autoregressive baseline (MAE 148,851), "
-    "SARIMA(2,1,2)(1,1,1)[7] models 7-day cyclical seasonality (MAE 94,592), and Meta Prophet "
-    "incorporates 183 holiday dates with multiplicative seasonality (MAE 97,145)."
 ]
+
+def _benchmark_facts():
+    """Knowledge-base entries with benchmark numbers, built from the result files so they cannot go stale."""
+    b, r = benchmark_summary(), benchmark_summary()["rolling_16_day"]
+    ranking = ", ".join(f"{m} {v:,.0f}" for m, v in r["all_mae"].items())
+    return [
+        "LightGBM in this project is trained at granular row level (store x product family x day across 1,782 series), while "
+        "ARIMA, SARIMA, and Prophet are fit on the national daily aggregate. For a fair comparison, LightGBM row predictions are "
+        "summed bottom-up: Y_hat_nat = sum(y_hat_s,f,t).",
+        f"Headline benchmark: {r['forecasts']} rolling 16-day forecasts, where every model knows the same past sales. National MAE, "
+        f"lowest first: {ranking}. {top_two_sentence(r)} LightGBM also uses planned promotions, which the national models do not see.",
+        f"One day ahead, LightGBM has MAE {b['one_step']['mae']:,.0f}, {abs(b['one_step']['change_vs_naive_pct']):.1f}% below the seasonal "
+        f"naive ({b['one_step']['seasonal_naive_mae']:,.0f}). It sees true sales up to yesterday, so this number is not comparable with "
+        "forecasts made further ahead.",
+        "An earlier claim that LightGBM beat SARIMA by 49.3% was withdrawn: it averaged only five test days, and LightGBM saw the "
+        "previous day's real sales while SARIMA did not.",
+        "The ARIMA and SARIMA orders, the log scale, and the Prophet set-up were chosen on training days only, by the error of rolling "
+        "16-day forecasts. Closure days (25 December and 1 January) have their own effects in all three national models.",
+    ]
 
 def _kb_terms(text):
     """Lower-case words without stop words or plural endings, so "payday" also finds "paydays"."""
@@ -132,15 +138,15 @@ def _kb_terms(text):
 @st.cache_resource
 def _get_genai_kb_index():
     vectorizer = TfidfVectorizer(analyzer=_kb_terms)
-    doc_matrix = vectorizer.fit_transform(GENAI_KNOWLEDGE_BASE)
-    return vectorizer, doc_matrix
+    docs = GENAI_KNOWLEDGE_BASE + _benchmark_facts()
+    return vectorizer, vectorizer.fit_transform(docs), docs
 
 def genai_retrieve_context(query, k=3):
-    vectorizer, doc_matrix = _get_genai_kb_index()
+    vectorizer, doc_matrix, docs = _get_genai_kb_index()
     q_vec = vectorizer.transform([query])
     sims = (doc_matrix @ q_vec.T).toarray().ravel()
     top_idx = sims.argsort()[::-1][:k]
-    return [GENAI_KNOWLEDGE_BASE[i] for i in top_idx if sims[i] > 0]
+    return [docs[i] for i in top_idx if sims[i] > 0]
 
 # Try importing shap for the tool
 try:
@@ -171,6 +177,13 @@ def build_tools_dict(df, model):
             # Try to attach Prophet summary metadata if available
             prophet_meta = load_json_artifact(PROPHET_SUMMARY_PATH)
             return {
+                "rolling_16_day_table": load_rolling().astype(object).where(load_rolling().notna(), None).to_dict(orient="records"),
+                "best_16_day": {
+                    "model": bench["rolling_16_day"]["model"],
+                    "mae": round(bench["rolling_16_day"]["mae"], 2),
+                    "seasonal_naive_mae": round(bench["rolling_16_day"]["seasonal_naive_mae"], 2),
+                    "change_vs_seasonal_naive": f"{bench['rolling_16_day']['change_vs_naive_pct']:.1f}%",
+                },
                 "comparison_table": records,
                 **{
                     f"best_{kind}": {
@@ -182,12 +195,12 @@ def build_tools_dict(df, model):
                     for kind in ("one_step", "multi_step")
                 },
                 "comparison_note": (
-                    "One-step rows see true sales up to the previous day; multi-step rows forecast the whole window "
-                    "blind. Never rank a one-step row against a multi-step row, and never name one overall winner. "
-                    "SARIMA and Prophet + Holidays are statistically tied (Diebold-Mariano p > 0.7). "
-                    "The LightGBM recursive row is the like-for-like one against the classical models."
+                    "Lead with rolling_16_day_table: it is the business horizon and every model knows the same past sales there. "
+                    + top_two_sentence(bench["rolling_16_day"]) +
+                    " In comparison_table, one-step rows see true sales up to the previous day and multi-step rows forecast 338 days "
+                    "blind. Never rank a one-step row against any other kind."
                 ),
-                "prophet_details": prophet_meta or "Default multiplicative Prophet with 183 holiday dates",
+                "prophet_details": prophet_meta or "Prophet summary file is not available",
             }
         except Exception as e:
             return {"error": f"Could not load model comparison table: {e}"}
@@ -728,7 +741,7 @@ def get_genai_declarations():
                     name="get_model_comparison",
                     description=(
                         "Returns the head-to-head model comparison table (MAE, RMSE, MAPE, SMAPE) for ARIMA, "
-                        "SARIMA, Meta Prophet, and LightGBM on the national daily aggregate, with the best one-step and best multi-step model."
+                        "SARIMA, Meta Prophet, and LightGBM on national daily sales: rolling 16-day forecasts (headline), one day ahead, and 338 days."
                     ),
                     parameters=_google_genai.types.Schema(
                         type=_google_genai.types.Type.OBJECT,

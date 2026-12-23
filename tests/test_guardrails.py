@@ -212,7 +212,7 @@ def test_tools_say_when_they_change_the_question():
     assert "BEVERAGES" in out["note"] and "2016-01-05" in out["note"]
     assert out["overrides"] == {"onpromotion": 60.0}
     assert out["simulated_predicted_sales"] != out["baseline_predicted_sales"]
-    assert "paydays" in " ".join(tools["search_context"](query="payday")["context_snippets"])
+    assert "payday" in " ".join(tools["search_context"](query="paydays")["context_snippets"])
 
 
 def test_model_file_is_checked_before_loading(tmp_path, monkeypatch):

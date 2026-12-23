@@ -6,16 +6,16 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
 
 *   **Type:** one global LightGBM regressor for all 1,782 store × product-family series
 *   **Objective:** Tweedie (variance power 1.2), which suits sales that are never negative and often zero
-*   **Size:** 193 trees, 63 leaves, learning rate 0.05. These settings were not tuned.
-*   **Inputs:** 30 numeric features. Store and product family are not inputs; the model knows a series only through its own sales history.
+*   **Size:** 359 trees, 63 leaves, learning rate 0.05. These settings were not tuned.
+*   **Inputs:** 31 numeric features. Store and product family are not inputs; the model knows a series only through its own sales history.
 *   **Trained:** 23 December 2026, with `notebooks/07_lightgbm_forecasting.ipynb`
 *   **License:** MIT
 
 ## Intended use
 
-*   **Use it for:** forecasting tomorrow's sales per store and product family, once today's sales are known.
-*   **Use with care:** forecasts several days ahead. The model has to reuse its own predictions, and the error grows.
-*   **Don't use it for:** other retailers or countries, new stores in their first 28 days, or stock decisions without a person checking them.
+*   **Use it for:** forecasting sales per store and product family from 1 to about 16 days ahead.
+*   **Use with care:** horizons beyond a few weeks. The model has to reuse its own predictions, and over 338 days it is no better than the seasonal naive.
+*   **Don't use it for:** other retailers or countries, or stock decisions without a person checking them.
 
 ## Data
 
@@ -24,23 +24,25 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
 *   **Test period:** 12 September 2016 to 15 August 2017 (338 days).
 *   **Choosing the number of trees:** early stopping on the last 90 training days, then a refit on the full training period. The test period was not used.
 *   **Preparation:**
-    *   Missing oil prices are filled forward from the last known price.
+    *   Missing oil prices are filled forward, and a forecast only uses the previous day's price.
+    *   25 December and 1 January are marked as closed days. Special events, such as football matches, have their own flag.
     *   Holidays are matched to each store by city and state, and moved holidays count on their new date.
-    *   Days before a product was first sold in a store are left out of training.
+    *   Days before a product was first sold in a store are left out of training. The first weeks after a launch are kept, with empty lags.
     *   Lags and rolling statistics use only earlier days.
 
 ## Results
 
-National daily totals over the 338 test days. The canonical table is `reports/model_comparison_table.csv`.
+National daily totals. The headline is 21 rolling 16-day forecasts, where every model knows the same past sales (`reports/rolling_16day_benchmark.csv`).
 
-| Setting | LightGBM MAE | Seasonal naive MAE | Best classical MAE |
+| Setting | LightGBM MAE | Seasonal naive MAE | Best other model |
 | :--- | ---: | ---: | ---: |
-| One day ahead (sees sales up to yesterday) | **48,208** (WMAPE 5.7%) | 108,365 | not tested |
-| 338 days ahead, blind | 107,900 (WMAPE 12.8%) | 107,961 | 94,592 (SARIMA), 97,145 (Prophet) |
+| **16 days ahead, rolling** | **56,687** (WMAPE 6.7%) | 113,979 | 80,323 (SARIMA) |
+| One day ahead (sees sales up to yesterday) | 47,982 (WMAPE 5.7%) | 108,365 | not tested |
+| One 338-day forecast | 109,347 (WMAPE 12.9%) | 107,961 | 82,463 (Prophet) |
 
-*   One day ahead, the model's error is 55.5% below the seasonal naive's.
-*   For the long blind forecast, it only matches the seasonal naive. SARIMA and Prophet do better and are statistically tied.
-*   Per store and family, WMAPE over the last 30 test days is 13.0%. The national figure for the same days is 4.8%.
+*   Over 16 days, the error is 50% below the seasonal naive and 29% below SARIMA (p = 0.003). LightGBM also uses planned promotions, which SARIMA does not see.
+*   Per store and family, one-day-ahead WMAPE over the last 30 test days is 12.9%. The national figure for the same days is 4.6%.
+*   In the first 28 days after a launch, one-day-ahead WMAPE is 16.6%. For series older than a year it is 13.8%.
 
 Results are not broken down by store type, region or product family.
 
@@ -50,10 +52,9 @@ SHAP values are on the log scale because of the Tweedie objective, so read them 
 
 ## Limitations
 
-*   **One test window.** The model was not tested on rolling windows, and the business horizon of about 16 days was checked on one window only.
+*   **One test year.** All results come from September 2016 to August 2017.
 *   **No uncertainty range.** It gives single forecasts without intervals.
-*   **Oil prices.** The blind forecast reads real future oil prices, which would not be known in practice.
-*   **1 January.** Only 25 December is marked as a closed day, although almost no stores trade on 1 January.
+*   **Slightly low on average.** The 16-day forecasts are about 1% too low.
 *   **Shocks.** It cannot foresee events such as the April 2016 earthquake.
 
 ## Ethical considerations

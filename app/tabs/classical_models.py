@@ -3,7 +3,7 @@ import numpy as np
 import plotly.graph_objects as go
 from ..data_loader import load_text_artifact, load_json_artifact, load_csv_artifact
 from ..config import (
-    ARIMA_SUMMARY_PATH, SARIMA_SUMMARY_PATH, PROPHET_SUMMARY_PATH,
+    ARIMA_SUMMARY_PATH, SARIMA_SUMMARY_PATH, PROPHET_SUMMARY_PATH, NATIONAL_MODELS_PATH,
     ARIMA_FORECAST_PATH, SARIMA_FORECAST_PATH, PROPHET_FORECAST_PATH,
     PROPHET_IMG
 )
@@ -37,14 +37,18 @@ def render():
     sarima_fc = load_csv_artifact(SARIMA_FORECAST_PATH)
     prophet_fc = load_csv_artifact(PROPHET_FORECAST_PATH)
 
-    arima_metrics = _calc_metrics(arima_fc) or {"mae": 148851.30, "rmse": 179856.73, "mape": 19.43}
-    sarima_metrics = _calc_metrics(sarima_fc) or {"mae": 94592.01, "rmse": 137635.23, "mape": 15.08}
-    prophet_metrics = _calc_metrics(prophet_fc) or {"mae": 97145.06, "rmse": 144746.09, "mape": 32.70}
+    no_metrics = {"mae": float("nan"), "rmse": float("nan"), "mape": float("nan")}
+    arima_metrics = _calc_metrics(arima_fc) or no_metrics
+    sarima_metrics = _calc_metrics(sarima_fc) or no_metrics
+    prophet_metrics = _calc_metrics(prophet_fc) or no_metrics
+    labels = load_json_artifact(NATIONAL_MODELS_PATH) or {}
+    arima_name, sarima_name = (labels.get(k, {}).get("label", k.upper()) for k in ("arima", "sarima"))
 
     have_any_forecast = any(x is not None for x in (arima_fc, sarima_fc, prophet_fc))
 
     if have_any_forecast:
-        st.subheader("📈 Test-Window Forecasts vs. Actual (National Daily Sales)")
+        st.subheader("📈 One 338-Day Forecast vs. Actual (National Daily Sales)")
+        st.caption("A stress test: each line is a single forecast made on the last training day. Rolling 16-day results are in the Model Comparison tab.")
         fig = go.Figure()
         base = next(x for x in (arima_fc, sarima_fc, prophet_fc) if x is not None)
         if "date" in base.columns and "actual" in base.columns:
@@ -53,9 +57,9 @@ def render():
                 line=dict(color="#0F172A", width=2.5)
             ))
         for name, fc, color in [
-            ("ARIMA(4,1,0)", arima_fc, "#64748B"),
-            ("SARIMA(2,1,2)(1,1,1)₇", sarima_fc, "#10B981"),
-            ("Prophet + Holidays", prophet_fc, "#8B5CF6"),
+            (arima_name, arima_fc, "#64748B"),
+            (sarima_name, sarima_fc, "#10B981"),
+            ("Prophet", prophet_fc, "#8B5CF6"),
         ]:
             if fc is not None:
                 y_col = "predicted" if "predicted" in fc.columns else "yhat"
@@ -80,7 +84,7 @@ def render():
     with st.container(border=True):
         header_col, badge_col = st.columns([3, 1])
         with header_col:
-            st.markdown("### 1. ARIMA(4,1,0)")
+            st.markdown(f"### 1. {arima_name}")
             st.caption("Autoregressive Integrated Moving Average on national series without seasonal differencing.")
         with badge_col:
             st.markdown(
@@ -98,7 +102,7 @@ def render():
         with m_c3:
             st.metric("MAPE", f"{arima_metrics['mape']:.2f}%", help="Mean Absolute Percentage Error")
 
-        with st.expander("📄 View ARIMA(4,1,0) Statsmodels Diagnostic Summary", expanded=False):
+        with st.expander(f"📄 View {arima_name} Statsmodels Diagnostic Summary", expanded=False):
             if arima_summary:
                 st.code(arima_summary, language=None)
             else:
@@ -108,7 +112,7 @@ def render():
     with st.container(border=True):
         header_col, badge_col = st.columns([3, 1])
         with header_col:
-            st.markdown("### 2. SARIMA(2,1,2)(1,1,1)₇")
+            st.markdown(f"### 2. {sarima_name}")
             st.caption("Seasonal ARIMA with 7-day weekly periodicity capturing weekend demand lifts.")
         with badge_col:
             st.markdown(
@@ -126,7 +130,7 @@ def render():
         with m_c3:
             st.metric("MAPE", f"{sarima_metrics['mape']:.2f}%", help="Mean Absolute Percentage Error")
 
-        with st.expander("📄 View SARIMA(2,1,2)(1,1,1)₇ Statsmodels Diagnostic Summary", expanded=False):
+        with st.expander(f"📄 View {sarima_name} Statsmodels Diagnostic Summary", expanded=False):
             if sarima_summary:
                 st.code(sarima_summary, language=None)
             else:
@@ -136,8 +140,8 @@ def render():
     with st.container(border=True):
         header_col, badge_col = st.columns([3, 1])
         with header_col:
-            st.markdown("### 3. Meta Prophet with 183 Holiday Dates")
-            st.caption("Decomposable Generalized Additive Model incorporating trend changepoints and Ecuadorian national events.")
+            st.markdown("### 3. Meta Prophet")
+            st.caption("Decomposable Generalized Additive Model with trend, weekly and yearly seasonality, closure days and named national holidays.")
         with badge_col:
             st.markdown(
                 "<div style='text-align: right;'><span style='background-color: #F3E8FF; color: #6B21A8; "
@@ -158,7 +162,7 @@ def render():
             if prophet_summary:
                 st.markdown(f"- **Growth Specification:** `{prophet_summary.get('growth', 'linear')}`")
                 st.markdown(f"- **Active Seasonalities:** `{', '.join(prophet_summary.get('seasonalities', []))}`")
-                st.markdown(f"- **Calendar Event Windows Modeled:** `{prophet_summary.get('n_holidays', 183)}`")
+                st.markdown(f"- **Calendar Event Windows Modeled:** `{prophet_summary.get('n_holiday_dates', 'n/a')}`")
                 st.markdown(f"- **Trend Changepoints:** `{prophet_summary.get('n_changepoints', 25)}`")
             else:
                 st.info(f"`{PROPHET_SUMMARY_PATH}` not found.")

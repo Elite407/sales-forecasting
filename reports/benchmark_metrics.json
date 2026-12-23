@@ -1,12 +1,12 @@
 {
-  "generated_utc": "2026-12-23T10:10:39+00:00",
+  "generated_utc": "2026-12-23T12:08:34+00:00",
   "test_window": {
     "start": "2016-09-12",
     "end": "2017-08-15",
     "n_days": 338
   },
   "mase_denominator_in_sample_seasonal_naive_mae": 82651.0836,
-  "panel_vs_stored_actual_max_abs_diff": 0.0,
+  "panel_vs_stored_actual_max_abs_diff": 0.0026,
   "metrics": {
     "Naive (one-step, y[t-1])": {
       "MAE": 165347.3879,
@@ -32,45 +32,45 @@
       "WMAPE": 12.771,
       "MASE": 1.3062
     },
-    "ARIMA (4,1,0)": {
-      "MAE": 148851.296,
-      "RMSE": 179856.7268,
-      "MAPE": 19.4294,
-      "SMAPE": 18.2313,
-      "WMAPE": 17.608,
-      "MASE": 1.801
+    "ARIMA (7,1,0)": {
+      "MAE": 133053.3502,
+      "RMSE": 183864.0448,
+      "MAPE": 16.1676,
+      "SMAPE": 16.319,
+      "WMAPE": 15.7392,
+      "MASE": 1.6098
     },
-    "SARIMA (2,1,2)(1,1,1)[7]": {
-      "MAE": 94592.0051,
-      "RMSE": 137635.2343,
-      "MAPE": 15.0761,
-      "SMAPE": 11.881,
-      "WMAPE": 11.1895,
-      "MASE": 1.1445
+    "SARIMA (1,0,1)(0,1,1)[7]": {
+      "MAE": 107762.1674,
+      "RMSE": 148840.0351,
+      "MAPE": 11.6726,
+      "SMAPE": 13.268,
+      "WMAPE": 12.7474,
+      "MASE": 1.3038
     },
-    "Prophet + Holidays": {
-      "MAE": 97145.0563,
-      "RMSE": 144746.0859,
-      "MAPE": 32.7011,
-      "SMAPE": 12.2588,
-      "WMAPE": 11.4915,
-      "MASE": 1.1754
+    "Prophet": {
+      "MAE": 82462.8034,
+      "RMSE": 108580.8259,
+      "MAPE": 17.8214,
+      "SMAPE": 10.6131,
+      "WMAPE": 9.7547,
+      "MASE": 0.9977
     },
     "LightGBM [National] - one-step": {
-      "MAE": 48207.9427,
-      "RMSE": 82653.0696,
-      "MAPE": 6.2391,
-      "SMAPE": 6.3219,
-      "WMAPE": 5.7026,
-      "MASE": 0.5833
+      "MAE": 47981.5009,
+      "RMSE": 85949.2798,
+      "MAPE": 5.3015,
+      "SMAPE": 6.0334,
+      "WMAPE": 5.6758,
+      "MASE": 0.5805
     },
     "LightGBM [National] - recursive multi-step": {
-      "MAE": 107899.6684,
-      "RMSE": 132472.6612,
-      "MAPE": 16.2843,
-      "SMAPE": 13.0635,
-      "WMAPE": 12.7637,
-      "MASE": 1.3055
+      "MAE": 109346.5875,
+      "RMSE": 144091.6614,
+      "MAPE": 13.1581,
+      "SMAPE": 13.3126,
+      "WMAPE": 12.9349,
+      "MASE": 1.323
     }
   },
   "horizon_sweep": [
@@ -78,50 +78,108 @@
       "horizon_days": 7,
       "window_start": "2017-08-09",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 47472.51,
-      "lgbm_recursive_MAE": 49205.0,
+      "lgbm_one_step_MAE": 50101.81,
+      "lgbm_recursive_MAE": 53412.94,
       "seasonal_naive_frozen_MAE": 106725.23
     },
     {
       "horizon_days": 14,
       "window_start": "2017-08-02",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 48216.88,
-      "lgbm_recursive_MAE": 77497.08,
+      "lgbm_one_step_MAE": 47670.22,
+      "lgbm_recursive_MAE": 75713.1,
       "seasonal_naive_frozen_MAE": 119418.65
     },
     {
       "horizon_days": 16,
       "window_start": "2017-07-31",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 49899.32,
-      "lgbm_recursive_MAE": 80408.56,
+      "lgbm_one_step_MAE": 48423.28,
+      "lgbm_recursive_MAE": 77140.3,
       "seasonal_naive_frozen_MAE": 89634.53
     },
     {
       "horizon_days": 28,
       "window_start": "2017-07-19",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 41517.1,
-      "lgbm_recursive_MAE": 50125.58,
+      "lgbm_one_step_MAE": 40195.83,
+      "lgbm_recursive_MAE": 46084.47,
       "seasonal_naive_frozen_MAE": 64610.85
     },
     {
       "horizon_days": 56,
       "window_start": "2017-06-21",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 30930.76,
-      "lgbm_recursive_MAE": 47737.85,
+      "lgbm_one_step_MAE": 33665.9,
+      "lgbm_recursive_MAE": 41609.4,
       "seasonal_naive_frozen_MAE": 75947.71
     }
   ],
+  "rolling_16_day": [
+    {
+      "Model": "LightGBM (bottom-up, recursive)",
+      "MAE": 56687.09,
+      "WMAPE": 6.7017,
+      "Bias": -12048.08,
+      "Beats_seasonal_naive": "19 of 21",
+      "p_vs_seasonal_naive": 0.0001,
+      "Interval_95_coverage": null,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "SARIMA (1,0,1)(0,1,1)[7]",
+      "MAE": 80323.18,
+      "WMAPE": 9.496,
+      "Bias": -40219.68,
+      "Beats_seasonal_naive": "18 of 21",
+      "p_vs_seasonal_naive": 0.0046,
+      "Interval_95_coverage": 95.2,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "Prophet",
+      "MAE": 84080.67,
+      "WMAPE": 9.9402,
+      "Bias": -22330.1,
+      "Beats_seasonal_naive": "15 of 21",
+      "p_vs_seasonal_naive": 0.0553,
+      "Interval_95_coverage": 96.4,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "ARIMA (7,1,0)",
+      "MAE": 98609.95,
+      "WMAPE": 11.6579,
+      "Bias": -18184.48,
+      "Beats_seasonal_naive": "11 of 21",
+      "p_vs_seasonal_naive": 0.1207,
+      "Interval_95_coverage": 96.4,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "Seasonal naive",
+      "MAE": 113979.47,
+      "WMAPE": 13.475,
+      "Bias": -7298.17,
+      "Beats_seasonal_naive": "",
+      "p_vs_seasonal_naive": null,
+      "Interval_95_coverage": null,
+      "forecasts": 21,
+      "days_scored": 336
+    }
+  ],
+  "rolling_top_two_p_value": 0.0029,
   "notes": {
     "Naive (one-step, y[t-1])": "Repeats yesterday. One-step information set.",
     "Seasonal Naive (one-step, y[t-7])": "Repeats the same weekday last week. THE baseline every forecast must beat.",
     "Seasonal Naive (multi-step, frozen origin)": "Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.",
-    "ARIMA (4,1,0)": "National daily series. Single 338-step forecast, no feedback.",
-    "SARIMA (2,1,2)(1,1,1)[7]": "National daily series. Single 338-step forecast, no feedback.",
-    "Prophet + Holidays": "National daily series. Single 338-step forecast, no feedback.",
+    "ARIMA (7,1,0)": "National daily series. Single 338-step forecast, no feedback.",
+    "SARIMA (1,0,1)(0,1,1)[7]": "National daily series. Single 338-step forecast, no feedback.",
+    "Prophet": "National daily series. Single 338-step forecast, no feedback.",
     "LightGBM [National] - one-step": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows.",
     "LightGBM [National] - recursive multi-step": "Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
   }

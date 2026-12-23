@@ -1,0 +1,7 @@
+# Extra packages for the notebooks and scripts/ (the dashboard does not need them).
+-r requirements.txt
+statsmodels>=0.14,<1
+prophet>=1.1.6,<2
+matplotlib>=3.8,<4
+jupyter
+nbconvert

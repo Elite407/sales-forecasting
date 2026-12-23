@@ -1,12 +1,12 @@
-streamlit
-pandas
-numpy
+# Dashboard. Ranges keep the major versions this project was tested with.
+streamlit>=1.40,<2
+pandas>=2.2,<3
+numpy>=1.26,<3
 lightgbm==4.6.0
-scikit-learn
-scipy
-plotly
-shap
-google-genai
-pydantic>=2.0
-pytest
-
+scikit-learn>=1.5,<2
+scipy>=1.13,<2
+plotly>=5.24,<7
+shap>=0.46,<1
+google-genai>=1.0,<3
+pydantic>=2.7,<3
+pytest>=8

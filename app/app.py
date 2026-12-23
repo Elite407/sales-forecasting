@@ -173,15 +173,14 @@ def main():
     with kpi4:
         with st.container(border=True):
             st.metric(
-                "One-Day-Ahead MAE",
-                f"{bench['one_step']['mae']:,.0f}",
-                delta=f"{bench['one_step']['change_vs_naive_pct']:.1f}% vs seasonal naive",
+                "16-Day-Ahead MAE",
+                f"{bench['rolling_16_day']['mae']:,.0f}",
+                delta=f"{bench['rolling_16_day']['change_vs_naive_pct']:.1f}% vs seasonal naive",
                 delta_color="inverse",
                 help=(
-                    f"LightGBM over {bench['test_days']} national test days, seeing true sales up to the previous day "
-                    f"(seasonal naive: {bench['one_step']['seasonal_naive_mae']:,.0f}). "
-                    f"Forecasting the whole window blind, the lowest MAE is {bench['multi_step']['mae']:,.0f}, "
-                    f"from {bench['multi_step']['model']}."
+                    f"Best model: {bench['rolling_16_day']['model']}, over {bench['rolling_16_day']['forecasts']} rolling 16-day "
+                    f"forecasts of national sales (seasonal naive: {bench['rolling_16_day']['seasonal_naive_mae']:,.0f}). "
+                    f"One day ahead, LightGBM reaches {bench['one_step']['mae']:,.0f}."
                 )
             )
 

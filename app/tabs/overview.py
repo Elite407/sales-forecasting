@@ -1,9 +1,10 @@
 import streamlit as st
 from ..config import MODEL_FEATURES
-from ..data_loader import benchmark_summary, load_comparison
+from ..data_loader import benchmark_summary, load_comparison, load_rolling, top_two_sentence
 
 def render(df, model):
     bench = benchmark_summary()
+    roll = bench["rolling_16_day"]
     st.header("Executive Project Overview")
     st.markdown(
         """
@@ -34,17 +35,17 @@ def render(df, model):
         st.latex(r"\hat{Y}_{t}^{\text{nat}} = \sum_{s=1}^{54} \sum_{f=1}^{33} \hat{y}_{s,f,t}")
         st.markdown(
             f"""
-            This aggregation puts every model on the same national scale and the same {bench['test_days']}-day window.
-            **One day ahead**, LightGBM has an MAE of {bench['one_step']['mae']:,.0f}, {abs(bench['one_step']['change_vs_naive_pct']):.1f}% below the seasonal naive.
-            It sees true sales up to the previous day. **Forecasting the whole window blind**, SARIMA ({bench['multi_step']['mae']:,.0f}) and
-            Prophet ({bench['prophet_mae']:,.0f}) are statistically tied, and LightGBM scores {bench['lgbm_recursive_mae']:,.0f}. The two settings are not comparable.
+            This aggregation puts every model on the same national scale. **The headline test** is {roll['forecasts']} rolling 16-day forecasts, the
+            horizon the business needs, with the same past sales known to every model. {top_two_sentence(roll)}
+            LightGBM also uses planned promotions, which the national models do not see. **One day ahead**, it reaches {bench['one_step']['mae']:,.0f}, but it then
+            sees the previous day's real sales, so that number is not comparable with the others.
             """
         )
 
     with col_arch2:
         with st.container(border=True):
             st.markdown("##### 📌 Key Performance Highlights")
-            for title, row in (("One day ahead", bench["one_step"]), (f"{bench['test_days']} days ahead, blind", bench["multi_step"])):
+            for title, row in (("16 days ahead, rolling", roll), ("One day ahead", bench["one_step"]), (f"{bench['test_days']} days ahead, blind", bench["multi_step"])):
                 st.markdown(f"**{title}**")
                 st.markdown(f"- **Lowest MAE**: {row['mae']:,.0f} units/day ({row['wmape']:.1f}% WMAPE), {row['model'].split(' - ')[0]}")
                 st.markdown(f"- **Seasonal naive**: {row['seasonal_naive_mae']:,.0f} units/day ({row['change_vs_naive_pct']:+.1f}%)")
@@ -108,6 +109,9 @@ def render(df, model):
     # 4. Head-to-Head Model Benchmark Table
     # ---------------------------------------------------------
     st.subheader("🏆 National Head-to-Head Model Benchmark")
+    st.markdown("**Rolling 16-day forecasts** (every model knows the same past sales)")
+    st.dataframe(load_rolling(), use_container_width=True, hide_index=True)
+    st.markdown(f"**One day ahead, and one {bench['test_days']}-day forecast**")
     st.dataframe(load_comparison(), use_container_width=True)
 
     # ---------------------------------------------------------

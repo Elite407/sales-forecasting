@@ -6,6 +6,7 @@ from typing import Any, Literal, NamedTuple, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from ..config import FAMILY_NAMES
 from .families import match_family
 
 # ---------------------------------------------------------------------------
@@ -165,7 +166,9 @@ def _validate_iso_date(value: Any) -> Optional[str]:
 def _validate_family_value(value: Any) -> Optional[Union[str, int]]:
     if value is None:
         return None
-    match_family(value)  # raises ValueError for unknown or ambiguous names
+    code, _ = match_family(value)  # raises ValueError for unknown or ambiguous names
+    if isinstance(value, str) and value.strip().upper() == FAMILY_NAMES.get(code):
+        return FAMILY_NAMES[code]
     # The original text goes on to the tool, which resolves it and reports any replacement it made.
     return value.strip() if isinstance(value, str) else value
 

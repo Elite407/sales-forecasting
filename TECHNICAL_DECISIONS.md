@@ -14,7 +14,7 @@ For the core machine learning model, LightGBM was chosen over XGBoost (and other
 
 The Generative AI Analyst feature utilizes Retrieval-Augmented Generation (RAG) to ground its responses in a factual knowledge base. I opted for TF-IDF (Term Frequency-Inverse Document Frequency) over dense vector embeddings (e.g., OpenAI embeddings, SentenceTransformers):
 
-*   **Highly Specific, Keyword-Driven Domain:** The knowledge base consists of specific historical facts (e.g., "April 16, 2016 earthquake", "WTI oil prices"). Lexical search (exact keyword matching) via TF-IDF excels at retrieving these specific facts based on user queries, often outperforming semantic search which might retrieve tangentially related but factually useless context.
+*   **Highly Specific, Keyword-Driven Domain:** The knowledge base consists of specific historical facts (e.g., "April 16, 2016 earthquake", "WTI oil prices"). Lexical search via TF-IDF (word endings are trimmed, so "payday" also finds "paydays") excels at retrieving these specific facts based on user queries, often outperforming semantic search which might retrieve tangentially related but factually useless context.
 *   **Zero-Dependency & Lightweight:** Implementing TF-IDF via `scikit-learn` requires no external API calls, no GPU acceleration, and adds virtually zero latency to the chat loop. It avoids the overhead of provisioning a vector database (like Pinecone or Milvus) for a relatively small and static set of domain rules.
 
 ## 3. Why Streamlit over Gradio or a Custom Frontend?
@@ -32,4 +32,4 @@ Classical statistical models (ARIMA, SARIMA, Prophet) are typically trained on a
 
 To put every model on the same scale, LightGBM's row-level predictions must be aggregated to the National level before computing error metrics (MAE, RMSE, MAPE) for head-to-head comparison against the classical baselines. Comparing row-level LightGBM errors directly to National-level ARIMA errors is a granularity mismatch that invalidates the evaluation.
 
-Matching the scale is not enough. One step ahead, LightGBM sees the previous day's real sales, while the classical models forecast the whole window blind. The benchmark therefore reports LightGBM twice, and only the recursive row (107,900 MAE) may be compared with SARIMA (94,592) and Prophet (97,145). See `reports/model_comparison_table.csv`.
+Matching the scale is not enough. One day ahead, LightGBM sees the previous day's real sales. The headline benchmark therefore uses rolling 16-day forecasts, where LightGBM has to reuse its own predictions and every model knows the same past sales: LightGBM 56,687 MAE, SARIMA 80,323, Prophet 84,081. See `reports/rolling_16day_benchmark.csv`.

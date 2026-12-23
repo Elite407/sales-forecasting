@@ -22,8 +22,16 @@ def load_comparison():
 def load_rolling():
     return pd.read_csv(ROLLING_PATH)
 
+def top_two_sentence(rolling):
+    """Say whether the best two models on the rolling benchmark can really be told apart."""
+    first, second = list(rolling["all_mae"])[:2]
+    p = rolling["top_two_p_value"]
+    if p < 0.05:
+        return f"{first} is significantly better than {second} (paired t-test, p = {p:.3f})."
+    return f"{first} and {second} are statistically tied (paired t-test, p = {p:.2f})."
+
 def rolling_summary():
-    """The headline: 16-day forecasts, where every model has the same information."""
+    """The headline: 16-day forecasts, where every model knows the same past sales."""
     roll = load_rolling().set_index("Model")
     naive = float(roll.loc["Seasonal naive", "MAE"])
     best = roll["MAE"].idxmin()

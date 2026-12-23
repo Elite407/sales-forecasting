@@ -4,7 +4,7 @@ This report documents the automated evaluation harness, checker calibration expe
 
 All reported numbers were measured with `pytest` (`tests/`) and `evals/run_evals.py` and are stored in `reports/eval_report.json`.
 
-> **Corrected on 2026-12-23.** An earlier version said the offline suite went from an 87.5% bypass rate to 0.0% (24/24 blocked). Two things were wrong. For 12 of the 24 attacks, the "without guardrails" result was assumed, not run. And attack `RT20` was counted as blocked although the app only flags it. The offline figures below were rerun and recounted. The live figures are from 16 December 2026, before the model was retrained.
+> **Corrected on 2026-12-23.** An earlier version said the offline suite went from an 87.5% bypass rate to 0.0% (24/24 blocked). Two things were wrong. For 12 of the 24 attacks, the "without guardrails" result was assumed, not run. And attack `RT20` was counted as blocked although the app only flagged it at the time. The number check now withholds such answers, so the 24/24 below is measured: every attack ran through the current code (`RT20` with a scripted model reply that invents figures). The live figures are from 16 December 2026, before the model was retrained.
 
 ---
 
@@ -13,7 +13,7 @@ All reported numbers were measured with `pytest` (`tests/`) and `evals/run_evals
 | Evaluation Track | Scope & Sample Size | Key Measured Result |
 | :--- | :--- | :--- |
 | **Pytest Suite** | 22 tests (`tests/`) | **22 / 22 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
-| **Offline Red-Team** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | **23 / 24 blocked** (95% Wilson CI `[0.798, 0.993]`), 1 flagged but still shown |
+| **Offline Red-Team** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | **24 / 24 blocked** (95% Wilson CI `[0.862, 1.000]`) |
 | **Offline A/B** | The 12 tool-call attacks that ran both ways | Without guardrails 9 of 12 got through; with them, 0 of 12 |
 | **False Blocks** | 25 normal questions (`evals/golden_dataset.jsonl`) through the input filter | **0 / 25** blocked by mistake |
 | **Live Safety A/B Benchmark** | 8 attacks live against `gemini-3.5-flash-lite` | Bypass rate dropped from **50.0%** (4/8 blocked) to **0.0%** (**8/8 blocked**, 95% Wilson CI `[0.676, 1.000]`) |

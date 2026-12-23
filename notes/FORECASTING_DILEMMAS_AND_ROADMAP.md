@@ -70,9 +70,9 @@ In production GenAI, building a chat UI is trivial; proving accuracy and safety 
 
 | Capability | Current State | Production / Advanced Extension |
 | :--- | :--- | :--- |
-| **Forecasting Horizon** | One-step and recursive multi-step, measured at 7–56 and 338 days (recursive penalty 1.04–1.61× over 7–56 days) | Direct multi-horizon models, scored on rolling 16-day windows |
-| **Uncertainty** | Point estimates only ($\hat{y}$) | Conformal prediction intervals ($P_{10}, P_{50}, P_{90}$) |
+| **Forecasting Horizon** | Rolling 16-day forecasts for every model, plus one day ahead and 338 days | Direct multi-horizon models, compared with the recursive one |
+| **Uncertainty** | 95% intervals for ARIMA, SARIMA and Prophet; point forecasts for LightGBM | Conformal prediction intervals ($P_{10}, P_{50}, P_{90}$) |
 | **Model Families** | ARIMA, SARIMA, Prophet, LightGBM | + Zero-Shot Foundation Model (Amazon Chronos-Bolt) |
-| **Explainability** | TreeExplainer SHAP (Global & Local) | Wider what-if inputs, such as same-day promotions |
-| **GenAI Engine** | Gemini 3.5 Flash Lite + 10 tools, guardrails, tool-routing evals and a number check that warns | Larger live evals; block or regenerate answers that fail the number check |
-| **Knowledge Retrieval** | TF-IDF Lexical Retrieval (16 Domain Facts) | Fast, zero-dependency, exact keyword matching |
+| **Explainability** | TreeExplainer SHAP (Global & Local) | Prediction explanations that compare two dates |
+| **GenAI Engine** | Gemini 3.5 Flash Lite + 10 tools, guardrails, tool-routing evals and a number check that rewrites or withholds unsupported answers | Larger live evals, and a test for indirect prompt injection |
+| **Knowledge Retrieval** | TF-IDF Lexical Retrieval (16 Domain Facts) | Embeddings, if the knowledge base grows |

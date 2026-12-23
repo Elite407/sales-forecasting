@@ -1,10 +1,15 @@
 import streamlit as st
-from ..data_loader import load_comparison
+from ..data_loader import benchmark_summary, load_comparison, load_rolling, top_two_sentence
 from ..config import COMPARISON_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG
 
 def render():
-    st.header("Model Comparison So Far")
+    st.header("Model Comparison")
     try:
+        roll = benchmark_summary()["rolling_16_day"]
+        st.subheader("Headline: rolling 16-day forecasts")
+        st.dataframe(load_rolling(), use_container_width=True, hide_index=True)
+        st.caption(f"{roll['forecasts']} forecasts in a row over the test window, with the same past sales known to every model. {top_two_sentence(roll)}")
+        st.subheader("One day ahead, and one 338-day forecast")
         comp = load_comparison()
         st.dataframe(comp, use_container_width=True)
 

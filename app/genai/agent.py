@@ -65,7 +65,7 @@ def build_system_prompt(df, response_mode="Executive Brief"):
         "call `simulate_what_if` to query the live LightGBM booster. For a promotion on the forecast day itself, set `onpromotion`.\n"
         "- If a tool result has a `note`, tell the user about it: it means the tool changed something in the request.\n"
         "- When asked to find or scan outliers/anomalies across the network or in a city, call `scan_top_anomalies`.\n"
-        "- When comparing model performance (ARIMA, SARIMA, Prophet, LightGBM), call `get_model_comparison`."
+        "- When comparing model performance (ARIMA, SARIMA, Prophet, LightGBM), call `get_model_comparison` and lead with the rolling 16-day table."
     )
 
 try:

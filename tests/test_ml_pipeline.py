@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from app.config import FAMILY_NAMES, MODEL_FEATURES, REPO_ROOT
-from app.data_loader import load_comparison, load_data, load_model
+from app.data_loader import load_comparison, load_data, load_model, load_rolling
 from app.genai.tools import build_tools_dict, get_genai_declarations
 
 
@@ -81,11 +81,21 @@ def test_model_comparison_tool_matches_benchmark_table(dataset, lgbm_model):
         assert np.isclose(out[key]["mae"], best["MAE"], atol=0.01)
 
 
+def test_headline_benchmark_is_rolling_and_uses_one_window():
+    """The headline is the business horizon, and every model is scored on the same days."""
+    roll = load_rolling()
+    assert roll["days_scored"].nunique() == 1 and roll["forecasts"].nunique() == 1
+    assert {"SARIMA", "Prophet", "LightGBM", "Seasonal naive"} <= {
+        next((k for k in ("SARIMA", "ARIMA", "Prophet", "LightGBM", "Seasonal naive") if m.startswith(k)), m) for m in roll["Model"]}
+    intervals = roll["Interval_95_coverage"].dropna()
+    assert intervals.between(85, 100).all(), "95% intervals should hold about 95% of the test days"
+
+
 def test_shap_values_are_reported_on_the_models_scale(dataset, lgbm_model):
     """The Tweedie model adds SHAP values on the log scale; showing them as units gave forecasts of 8 instead of 4,005."""
     import shap
 
-    row = dataset.dropna(subset=MODEL_FEATURES)
+    row = dataset[dataset["sales_lag_1"].notna()]
     row = row[(row["store_nbr"] == 3) & (row["date"] == "2017-08-01")].nlargest(1, "sales")
     X = row[MODEL_FEATURES].astype(float)
     predicted = float(lgbm_model.predict(X)[0])
@@ -120,4 +130,4 @@ def test_dashboard_renders_without_errors(dataset, lgbm_model):
     predicted = float(lgbm_model.predict(row[MODEL_FEATURES].astype(float))[0])
     assert shown["Model Predicted"] == f"{predicted:,.0f}"
     # One-step and blind forecasts are not comparable, so the headline must name its horizon.
-    assert "One-Day-Ahead MAE" in shown
+    assert "16-Day-Ahead MAE" in shown

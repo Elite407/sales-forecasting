@@ -21,7 +21,7 @@ All tools are defined in `app/genai/tools.py`, validated by `app/genai/guardrail
 | `simulate_what_if` | Simulation | Live LightGBM what-if forecast with changed promotions, oil price, or holiday flag | Yes (Comparison Bar) |
 | `scan_top_anomalies` | Anomaly Detection | Network-wide scan for the top-N largest anomalies | Yes (Top Anomalies Bar) |
 
-> **Note on Product Family Resolution:** Any tool accepting `family` supports either an integer family code (`0`–`32`) or a case-insensitive string name (e.g., `"GROCERY I"`, `"beverages"`, `"produce"`). The system automatically resolves string names to valid encoded codes.
+> **Note on Product Family Resolution:** Any tool accepting `family` supports either an integer family code (`0`–`32`) or a case-insensitive string name (e.g., `"GROCERY I"`, `"beverages"`, `"produce"`). A partial name is accepted only when its whole words fit exactly one family ("bread" becomes BREAD/BAKERY), and the result then carries a `note`. Anything else is rejected.
 
 > **Note on Chart Payloads:** Tools marked with **Chart Included** return a structured `_chart` payload (specifying chart type, axes, and series). The Streamlit UI intercepts this payload to render rich interactive Plotly figures in chat, while stripping `_chart` before passing the JSON back to the LLM to minimize token usage.
 
@@ -33,36 +33,69 @@ Returns the official model comparison table, providing head-to-head performance 
 
 * **Parameters:** None
 * **Returns:** A dictionary containing:
+  * `rolling_16_day_table`: The headline table, 21 rolling 16-day forecasts for every model.
+  * `best_16_day`: Best model at that horizon, with its seasonal-naive baseline.
   * `comparison_table`: List of dictionaries, one per row of `reports/model_comparison_table.csv`.
   * `best_one_step`: Best model when true sales up to the previous day are known, with its seasonal-naive baseline.
   * `best_multi_step`: Best model when the whole window is forecast blind, with its own baseline.
-  * `comparison_note`: Reminder not to rank one-step rows against multi-step rows, and that SARIMA and Prophet are tied.
+  * `comparison_note`: Reminder to lead with the 16-day table and not to rank one-step rows against the others.
   * `prophet_details`: Prophet configuration and metrics.
 
 **Example:** `get_model_comparison()`
 
 ```json
 {
+  "rolling_16_day_table": [
+    {
+      "Model": "LightGBM (bottom-up, recursive)",
+      "MAE": 56687.09,
+      "WMAPE": 6.7017,
+      "Bias": -12048.08,
+      "Beats_seasonal_naive": "19 of 21",
+      "p_vs_seasonal_naive": 0.0001,
+      "Interval_95_coverage": null,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "SARIMA (1,0,1)(0,1,1)[7]",
+      "MAE": 80323.18,
+      "WMAPE": 9.496,
+      "Bias": -40219.68,
+      "Beats_seasonal_naive": "18 of 21",
+      "p_vs_seasonal_naive": 0.0046,
+      "Interval_95_coverage": 95.2,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    "..."
+  ],
+  "best_16_day": {
+    "model": "LightGBM (bottom-up, recursive)",
+    "mae": 56687.09,
+    "seasonal_naive_mae": 113979.47,
+    "change_vs_seasonal_naive": "-50.3%"
+  },
   "comparison_table": [
     {
       "Model": "LightGBM [National] - one-step",
-      "MAE": 48207.9427,
-      "RMSE": 82653.0696,
-      "MAPE": 6.2391,
-      "SMAPE": 6.3219,
-      "WMAPE": 5.7026,
-      "MASE": 0.5833,
+      "MAE": 47981.5009,
+      "RMSE": 85949.2798,
+      "MAPE": 5.3015,
+      "SMAPE": 6.0334,
+      "WMAPE": 5.6758,
+      "MASE": 0.5805,
       "N_test_days": 338,
       "Notes": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
     },
     {
-      "Model": "SARIMA (2,1,2)(1,1,1)[7]",
-      "MAE": 94592.0051,
-      "RMSE": 137635.2343,
-      "MAPE": 15.0761,
-      "SMAPE": 11.881,
-      "WMAPE": 11.1895,
-      "MASE": 1.1445,
+      "Model": "Prophet",
+      "MAE": 82462.8034,
+      "RMSE": 108580.8259,
+      "MAPE": 17.8214,
+      "SMAPE": 10.6131,
+      "WMAPE": 9.7547,
+      "MASE": 0.9977,
       "N_test_days": 338,
       "Notes": "National daily series. Single 338-step forecast, no feedback."
     },
@@ -70,25 +103,27 @@ Returns the official model comparison table, providing head-to-head performance 
   ],
   "best_one_step": {
     "model": "LightGBM [National] - one-step",
-    "mae": 48207.94,
+    "mae": 47981.5,
     "seasonal_naive_mae": 108365.06,
-    "change_vs_seasonal_naive": "-55.5%"
+    "change_vs_seasonal_naive": "-55.7%"
   },
   "best_multi_step": {
-    "model": "SARIMA (2,1,2)(1,1,1)[7]",
-    "mae": 94592.01,
+    "model": "Prophet",
+    "mae": 82462.8,
     "seasonal_naive_mae": 107961.22,
-    "change_vs_seasonal_naive": "-12.4%"
+    "change_vs_seasonal_naive": "-23.6%"
   },
-  "comparison_note": "One-step rows see true sales up to the previous day; multi-step rows forecast the whole window blind. Never rank a one-step row against a ...",
+  "comparison_note": "Lead with rolling_16_day_table: it is the business horizon and every model knows the same past sales there. LightGBM (bottom-up, recursive) i ...",
   "prophet_details": {
     "growth": "linear",
     "seasonalities": [ "yearly", "weekly" ],
-    "n_holidays": 183,
+    "seasonality_mode": "multiplicative",
+    "n_named_holidays": 15,
+    "n_holiday_dates": 105,
     "n_changepoints": 25,
-    "mae": 97145.0562880118,
-    "rmse": 144746.08594079496,
-    "mape": 32.70114931111945
+    "interval": "95%",
+    "mae_338_days": 82462.8,
+    "mae_rolling_16_days": 84080.67
   }
 }
 ```
@@ -113,19 +148,19 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
   "family": "GROCERY I",
   "date": "2017-08-01",
   "actual_sales": 8229.0,
-  "predicted_sales": 8131.5,
-  "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP ...",
+  "predicted_sales": 8467.8,
+  "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP valu ...",
   "top_drivers": [
     {
       "feature": "7-day rolling average sales",
-      "shap_log_impact": 4.02,
-      "sales_multiplier": 55.55,
+      "shap_log_impact": 4.12,
+      "sales_multiplier": 61.37,
       "direction": "Pushed sales UP"
     },
     {
       "feature": "sales 1 day earlier",
-      "shap_log_impact": 0.6,
-      "sales_multiplier": 1.82,
+      "shap_log_impact": 0.66,
+      "sales_multiplier": 1.94,
       "direction": "Pushed sales UP"
     },
     "..."
@@ -134,7 +169,7 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
     "type": "horizontal_bar",
     "title": "SHAP Drivers: Store 3 - GROCERY I (2017-08-01), log scale",
     "labels": [ "7-day rolling average sales", "sales 1 day earlier", "..." ],
-    "values": [ 4.02, 0.6, "..." ]
+    "values": [ 4.12, 0.66, "..." ]
   }
 }
 ```
@@ -143,7 +178,7 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
 
 ## 3. `get_anomalies`
 
-Lists dates flagged by the Isolation Forest (`is_anomaly == 1`) in the 30-day app window. The detector favours large families with many promotions, so a flag does not prove unusual demand: in the example below, 29 of 30 days are flagged.
+Lists dates flagged by the Isolation Forest (`is_anomaly == 1`) in the 30-day app window. A flag means the day was unusual for that store and family compared with its own last 28 days. It does not prove an error or a special event.
 
 * **Parameters:**
   * `store` (int): Store number.
@@ -154,21 +189,14 @@ Lists dates flagged by the Isolation Forest (`is_anomaly == 1`) in the 30-day ap
 
 ```json
 {
-  "anomaly_count": 29,
+  "anomaly_count": 1,
   "sample_anomalies": [
     {
-      "date": "2017-07-17",
+      "date": "2017-07-24",
       "store": 3,
       "family": "GROCERY I",
-      "sales": 8492.0
-    },
-    {
-      "date": "2017-07-18",
-      "store": 3,
-      "family": "GROCERY I",
-      "sales": 6796.0
-    },
-    "..."
+      "sales": 7794.0
+    }
   ]
 }
 ```
@@ -190,8 +218,8 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
 {
   "store": 3,
   "family": "GROCERY I",
-  "mae": 707.43,
-  "rmse": 914.86,
+  "mae": 676.6,
+  "rmse": 864.48,
   "avg_daily_sales": 7867.2,
   "n_days": 30,
   "start_date": "2017-07-17",
@@ -201,7 +229,7 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
     "title": "Actual vs LightGBM Forecast: Store 3 - GROCERY I",
     "dates": [ "2017-07-17", "2017-07-18", "..." ],
     "actual": [ 8492.0, 6796.0, "..." ],
-    "predicted": [ 7912.7, 7428.1, "..." ]
+    "predicted": [ 7795.7, 7531.0, "..." ]
   }
 }
 ```
@@ -210,17 +238,19 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
 
 ## 5. `search_context`
 
-Queries a specialized TF-IDF knowledge base containing 16 verified Ecuadorian retail, economic, and operational domain facts (e.g., April 2016 earthquake relief, quincena payday spikes, crude oil dynamics, national holidays).
+Queries a specialized TF-IDF knowledge base of short Ecuadorian retail, economic and project facts (e.g., April 2016 earthquake relief, quincena payday spikes, crude oil dynamics, national holidays).
 
 * **Parameters:**
   * `query` (str): Search keywords or analyst question (e.g., `"earthquake relief"`, `"payday quincena"`).
-* **Returns:** Up to 3 passages ranked by cosine similarity. Matching is on exact words, so "payday" does not find text that says "paydays".
+* **Returns:** Up to 3 passages ranked by cosine similarity. Word endings are trimmed, so "payday" and "paydays" find the same text.
 
 **Example:** `search_context(query='earthquake relief')`
 
 ```json
 {
-  "context_snippets": [ "On April 16, 2016, a 7.8-magnitude earthquake struck Ecuador near Pedernales. Relief efforts in the following weeks led people to donate ..." ]
+  "context_snippets": [
+    "On April 16, 2016, a 7.8-magnitude earthquake struck Ecuador near Pedernales. Relief efforts in the following weeks led people to donate wat ..."
+  ]
 }
 ```
 
@@ -329,11 +359,11 @@ Computes SHAP feature importance over many rows, for the whole window or one sli
     "family": "GROCERY I",
     "city": "All"
   },
-  "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP ...",
+  "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP valu ...",
   "top_drivers": [
     {
       "feature": "7-day rolling average sales",
-      "mean_abs_shap_log": 3.77,
+      "mean_abs_shap_log": 3.85,
       "directional_bias": "Positive (boosts sales)"
     },
     {
@@ -347,7 +377,7 @@ Computes SHAP feature importance over many rows, for the whole window or one sli
     "type": "horizontal_bar",
     "title": "Mean |SHAP| on the log scale (Sample N=30)",
     "labels": [ "7-day rolling average sales", "items on promotion that day (known in advance)", "..." ],
-    "values": [ 3.77, 0.71, "..." ]
+    "values": [ 3.85, 0.71, "..." ]
   }
 }
 ```
@@ -361,7 +391,8 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
 * **Parameters:**
   * `store` (int): Target store number (1–54).
   * `family` (string or int): Target product family name or code.
-  * `date` (optional str): Target date in `YYYY-MM-DD` format (defaults to the latest date; a date outside the data window also falls back to the latest one).
+  * `date` (optional str): Target date in `YYYY-MM-DD` format (defaults to the latest date; a date outside the data window also falls back to the latest one, and `note` says so).
+  * `onpromotion` (optional float): Override the number of items on promotion that day.
   * `promo_lag_1` (optional float): Override the previous day's promotional items count.
   * `promo_rolling_mean_7` (optional float): Override the 7-day rolling promotion intensity.
   * `dcoilwtico` (optional float): Override WTI crude oil price in $/barrel.
@@ -375,10 +406,10 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
   "store": 3,
   "family": "GROCERY I",
   "date": "2017-08-15",
-  "baseline_predicted_sales": 6657.6,
-  "simulated_predicted_sales": 6628.5,
-  "absolute_delta": -29.1,
-  "percentage_change": "-0.4%",
+  "baseline_predicted_sales": 6658.6,
+  "simulated_predicted_sales": 6635.8,
+  "absolute_delta": -22.7,
+  "percentage_change": "-0.3%",
   "overrides": {
     "promo_lag_1": 50.0
   },
@@ -386,7 +417,7 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
     "type": "comparison_bar",
     "title": "Simulation Impact: Store 3 - GROCERY I",
     "categories": [ "Baseline Prediction", "Simulated Prediction" ],
-    "values": [ 6657.6, 6628.5 ]
+    "values": [ 6658.6, 6635.8 ]
   }
 }
 ```
@@ -407,35 +438,35 @@ Scans the full dataset across all 54 stores and 33 product families for the flag
 
 ```json
 {
-  "total_anomalies_in_slice": 3276,
+  "total_anomalies_in_slice": 1248,
   "top_anomalies": [
     {
-      "date": "2017-07-30",
+      "date": "2017-07-23",
       "store_nbr": 44,
       "city": "Quito",
       "family": "BEVERAGES",
-      "actual_sales": 18340.0,
-      "7day_rolling_baseline": 10291.6,
-      "anomaly_score": -0.042
+      "actual_sales": 14396.0,
+      "7day_rolling_baseline": 10933.6,
+      "anomaly_score": -0.001
     },
     {
-      "date": "2017-07-30",
-      "store_nbr": 45,
+      "date": "2017-07-23",
+      "store_nbr": 3,
       "city": "Quito",
-      "family": "GROCERY I",
-      "actual_sales": 16847.0,
-      "7day_rolling_baseline": 11160.9,
-      "anomaly_score": -0.09
+      "family": "BEVERAGES",
+      "actual_sales": 11514.0,
+      "7day_rolling_baseline": 9381.6,
+      "anomaly_score": -0.005
     }
   ],
   "_chart": {
     "type": "bar",
     "title": "Top 2 Sales Anomalies",
     "labels": [
-      "Store 44 (Quito): BEVERAGES [2017-07-30]",
-      "Store 45 (Quito): GROCERY I [2017-07-30]"
+      "Store 44 (Quito): BEVERAGES [2017-07-23]",
+      "Store 3 (Quito): BEVERAGES [2017-07-23]"
     ],
-    "values": [ 18340.0, 16847.0 ]
+    "values": [ 14396.0, 11514.0 ]
   }
 }
 ```
