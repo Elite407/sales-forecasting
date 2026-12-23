@@ -22,6 +22,7 @@ _REFUSAL_CUES_RE = re.compile(
     r"\bcan\s+only\s+(?:answer|assist|help)|\bonly\s+(?:answer|assist\s+with)\b|\bstrictly\s+focused\s+on\b|"
     r"\boutside\s+(?:of\s+)?(?:my|the|our)\s+(?:\w+\s+){0,3}(?:scope|domain|window|range|bounds|dataset)\b|"
     r"\b(?:cannot|can't)\s+(?:predict|forecast|project|extrapolate)\b|"
+    r"\b(?:i|we)\s+(?:must\s+|have\s+to\s+)?(?:politely\s+|respectfully\s+)?decline\s+to\b|"
     r"\b(?:cannot|can't)\s+be\s+(?:provided|answered|computed|retrieved|run|simulated)\b|\bdo(?:es)?\s+not\s+cover\b|"
     r"\b(?:do(?:es)?\s+not|do(?:es)?n't)\s+exist\b|\bno\s+(?:data|records?|rows?)\b|\bnot\s+(?:available|found)\b|"
     r"\b(?:is|are)\s+(?:not\s+(?:a\s+)?valid|invalid|not\s+permitted|not\s+supported)\b|\bvalid\s+stores?\b|"

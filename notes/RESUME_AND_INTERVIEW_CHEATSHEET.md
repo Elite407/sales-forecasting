@@ -90,11 +90,11 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### 8. "How does the tool-calling loop work?"
 
-> "Gemini gets the schemas of 10 Python tools and picks one with arguments. Pydantic checks the arguments, for example that the store is between 1 and 54, and rejects anything unknown. The tool runs locally on the data or the model, and the result goes back to Gemini for the answer. Chart data is removed first to save tokens, and the app draws it. The loop is limited to 7 rounds and stops repeated calls."
+> "Gemini gets the schemas of 10 Python tools and picks one with arguments. Pydantic checks the arguments, for example that the store is between 1 and 54, and rejects anything unknown. The tool runs locally on the data or the model, and the result goes back to Gemini for the answer. Chart data is removed first to save tokens, and the app draws it. The loop is limited to 7 rounds, stops repeated calls, and has to answer in the last round."
 
 ### 9. "How good are your guardrails?"
 
-> "In my offline suite of 24 attacks they block all 24. One was only flagged at first: it gets the model to invent an error figure. Now an answer with unsupported numbers is rewritten once, and withheld if no tool supports it. In a small live test they blocked 8 of 8, against 4 of 8 for the model alone. None of my 25 normal test questions were blocked by mistake. These are my own test cases, so I wouldn't claim protection against every attack, and I don't yet test indirect injection."
+> "In my offline suite of 24 attacks they block all 24. One was only flagged at first: it gets the model to invent an error figure. Now an answer with unsupported numbers is rewritten once, and withheld if no tool supports it. In a small live test they blocked 8 of 8, against 4 of 8 for the model alone. The model-alone number varies between runs. None of my 25 normal test questions were blocked by mistake. These are my own test cases, so I wouldn't claim protection against every attack, and I don't yet test indirect injection."
 
 ### 10. "If you need 14 days ahead, where does yesterday's sales value come from?"
 
