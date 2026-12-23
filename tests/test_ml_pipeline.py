@@ -99,7 +99,7 @@ def test_shap_values_are_reported_on_the_models_scale(dataset, lgbm_model):
                for d in out["top_drivers"])
 
 
-def test_dashboard_renders_without_errors():
+def test_dashboard_renders_without_errors(dataset, lgbm_model):
     """Runs the whole Streamlit page, so a model/data/config mismatch cannot reach the live demo."""
     from streamlit.testing.v1 import AppTest
 
@@ -109,3 +109,15 @@ def test_dashboard_renders_without_errors():
     errors = [e.value for e in at.error if not e.value.startswith(("**BLOCKED**", "**REJECTED**"))]
     assert not errors, errors
     assert len(at.tabs) >= 8
+
+    # Rendering is not enough: the forecast shown in the SHAP tab must be the model's own, in sales units.
+    shown = {m.label: m.value for m in at.metric}
+    chosen = at.selectbox(key="shap_anomaly_select").value
+    day, store, rest = chosen.split(" — ", 2)
+    codes = {name: code for code, name in FAMILY_NAMES.items()}
+    row = dataset[(dataset["date"] == day) & (dataset["store_nbr"] == int(store.split()[1]))
+                  & (dataset["family"] == codes[rest.rsplit(" (Sales", 1)[0]])]
+    predicted = float(lgbm_model.predict(row[MODEL_FEATURES].astype(float))[0])
+    assert shown["Model Predicted"] == f"{predicted:,.0f}"
+    # One-step and blind forecasts are not comparable, so the headline must name its horizon.
+    assert "One-Day-Ahead MAE" in shown
