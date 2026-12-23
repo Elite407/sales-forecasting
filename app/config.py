@@ -1,10 +1,12 @@
 import os
+import pickle
 
 # Paths (relative to repo root)
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 MODEL_PATH = os.path.join(REPO_ROOT, "models", "lgbm_model.pkl")
 DATA_PATH = os.path.join(REPO_ROOT, "data", "processed", "feature_store.csv")
+STORES_PATH = os.path.join(REPO_ROOT, "data", "stores.csv")
 COMPARISON_PATH = os.path.join(REPO_ROOT, "reports", "model_comparison_table.csv")
 FEATURE_IMPORTANCE_IMG = os.path.join(REPO_ROOT, "reports", "lgbm_feature_importance.png")
 PROPHET_IMG = os.path.join(REPO_ROOT, "reports", "prophet_components_holidays.png")
@@ -19,8 +21,9 @@ PROPHET_FORECAST_PATH = os.path.join(REPO_ROOT, "reports", "prophet_forecast.csv
 EVAL_REPORT_PATH = os.path.join(REPO_ROOT, "reports", "eval_report.json")
 THREAT_MODEL_PATH = os.path.join(REPO_ROOT, "notes", "THREAT_MODEL.md")
 
-# Exact feature order the trained LightGBM Booster expects.
-MODEL_FEATURES = [
+# Feature contract of the current notebooks (nb03 / nb07). The shipped model may be older than this until
+# it is regenerated, so the app never uses this list directly while a model file is available.
+PIPELINE_FEATURES = [
     "day_of_week", "month", "day_of_month", "is_weekend",
     "is_month_start", "is_month_end", "is_payday", "is_day_after_payday", "days_since_payday",
     "month_sin", "month_cos", "dow_sin", "dow_cos",
@@ -30,6 +33,18 @@ MODEL_FEATURES = [
     "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
     "is_holiday", "is_closed", "is_earthquake_period",
 ]
+
+
+def _load_model_features():
+    """Exact feature order the shipped LightGBM Booster was trained on, read from the model itself."""
+    try:
+        with open(MODEL_PATH, "rb") as f:
+            return list(pickle.load(f).feature_name())
+    except FileNotFoundError:
+        return list(PIPELINE_FEATURES)  # app/data_loader.py reports the missing model to the user
+
+
+MODEL_FEATURES = _load_model_features()
 
 # Plain-English labels used in the SHAP anomaly narrative
 FEATURE_LABELS = {

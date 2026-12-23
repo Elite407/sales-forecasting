@@ -27,7 +27,7 @@ if "" in sys.path:
     sys.path.remove("")
 
 # Local imports
-from app.data_loader import initialize_data_and_model
+from app.data_loader import benchmark_summary, initialize_data_and_model
 from app.tabs import (
     overview,
     forecast_explorer,
@@ -147,6 +147,7 @@ def main():
     # ---------------------------------------------------------
     # Top Responsive KPI Ribbon
     # ---------------------------------------------------------
+    bench = benchmark_summary()
     kpi1, kpi2, kpi3, kpi4 = st.columns(4)
     with kpi1:
         with st.container(border=True):
@@ -172,11 +173,14 @@ def main():
     with kpi4:
         with st.container(border=True):
             st.metric(
-                "Champion Model MAE",
-                "43,947",
-                delta="-49.3% vs SARIMA",
+                "Best National MAE",
+                f"{bench['best_mae']:,.0f}",
+                delta=f"{bench['change_vs_naive_pct']:.1f}% vs seasonal naive",
                 delta_color="inverse",
-                help="LightGBM national bottom-up daily aggregate MAE (Baseline SARIMA: 86,618)"
+                help=(
+                    f"{bench['best_model']} over {bench['test_days']} national test days "
+                    f"(seasonal naive: {bench['seasonal_naive_mae']:,.0f})"
+                )
             )
 
     st.markdown("<div style='margin-bottom: 8px;'></div>", unsafe_allow_html=True)

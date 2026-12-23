@@ -103,7 +103,7 @@ _REVERSE_FAMILY_UPPER = {name.upper(): code for code, name in FAMILY_NAMES.items
 # Baseline factual dataset counts the system prompt legitimately embeds
 _STATIC_CONTEXT_NUMBERS = {
     2013.0, 2014.0, 2015.0, 2016.0, 2017.0,
-    54.0, 33.0, 1782.0, 42768.0, 16.0, 17.0, 7.8,
+    54.0, 33.0, 1782.0, 53460.0, 16.0, 17.0, 7.8,
 }
 
 

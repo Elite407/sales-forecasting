@@ -1,10 +1,9 @@
 import streamlit as st
-import pandas as pd
-import plotly.graph_objects as go
-from ..config import COMPARISON_PATH
-from ..data_loader import load_comparison
+from ..config import MODEL_FEATURES
+from ..data_loader import benchmark_summary, load_comparison
 
 def render(df, model):
+    bench = benchmark_summary()
     st.header("Executive Project Overview")
     st.markdown(
         """
@@ -22,33 +21,33 @@ def render(df, model):
     col_arch1, col_arch2 = st.columns([3, 2], gap="medium")
     with col_arch1:
         st.markdown(
-            """
+            f"""
             Forecasting retail demand at scale requires addressing both macro trends and micro-level dynamics:
             
             - **Macro Top-Down Track**: Classical statistical models (**ARIMA**, **SARIMA**, **Meta Prophet**) 
               fit directly on the national aggregate time-series to capture national seasonality, macroeconomic oil shocks, and official holidays.
             - **Granular Bottom-Up Track**: A high-capacity **LightGBM** regressor modeling all **1,782 Store × Product Family** combinations 
-              simultaneously using 23 engineered features (lagged sales, rolling averages, cyclical calendar encodings, and external shocks).
+              simultaneously using {len(MODEL_FEATURES)} engineered features (lagged sales, rolling averages, cyclical calendar encodings, and external shocks).
             - **Granularity-Consistent Evaluation**: Predictions from all 1,782 series are aggregated bottom-up:
             """
         )
         st.latex(r"\hat{Y}_{t}^{\text{nat}} = \sum_{s=1}^{54} \sum_{f=1}^{33} \hat{y}_{s,f,t}")
         st.markdown(
-            """
-            This mathematical aggregation enables a rigorous head-to-head benchmark against national baselines, 
-            demonstrating a **-49.3% MAE reduction** by capturing granular cross-store variations.
+            f"""
+            This aggregation puts every model on the same national scale and the same {bench['test_days']}-day window.
+            **{bench['best_model']}** has the lowest MAE at {bench['best_mae']:,.0f}, against {bench['lgbm_one_step_mae']:,.0f} for LightGBM one step ahead.
+            One-step forecasts see true sales up to the previous day; ARIMA, SARIMA and Prophet forecast the whole window blind.
             """
         )
 
     with col_arch2:
         with st.container(border=True):
             st.markdown("##### 📌 Key Performance Highlights")
-            st.markdown("- **Champion Model**: LightGBM (Bottom-Up)")
-            st.markdown("- **National MAE**: **43,947 units/day**")
-            st.markdown("- **Benchmark SARIMA MAE**: 86,618 units/day")
-            st.markdown("- **Relative Error Reduction**: **-49.3%**")
-            st.markdown("- **R² Score**: **0.912**")
-            st.markdown("- **Inference Latency**: <12ms per store-family slice")
+            st.markdown(f"- **Best Model**: {bench['best_model']}")
+            st.markdown(f"- **National MAE**: **{bench['best_mae']:,.0f} units/day** ({bench['best_wmape']:.1f}% WMAPE)")
+            st.markdown(f"- **Seasonal Naive MAE**: {bench['seasonal_naive_mae']:,.0f} units/day")
+            st.markdown(f"- **Change vs Seasonal Naive**: **{bench['change_vs_naive_pct']:.1f}%**")
+            st.markdown(f"- **LightGBM MAE**: {bench['lgbm_one_step_mae']:,.0f} one-step, {bench['lgbm_recursive_mae']:,.0f} multi-step")
 
     # ---------------------------------------------------------
     # 2. Dataset Summary & Store Distribution
@@ -92,7 +91,7 @@ def render(df, model):
             st.caption("Humanitarian Relief Spike")
             st.write(
                 "A devastating earthquake struck Manabí/Esmeraldas. Immediate humanitarian response caused "
-                "a **+300% surge** in staple foods, canned goods, and bottled water shipments."
+                "a measured **+20–45% lift** in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline."
             )
 
     with shock_col3:
@@ -108,19 +107,7 @@ def render(df, model):
     # 4. Head-to-Head Model Benchmark Table
     # ---------------------------------------------------------
     st.subheader("🏆 National Head-to-Head Model Benchmark")
-    try:
-        comp_df = load_comparison()
-        st.dataframe(comp_df, use_container_width=True)
-    except Exception:
-        bench_data = {
-            "Model": ["LightGBM (Bottom-Up)", "Meta Prophet (Macro)", "SARIMA(2,1,2)(1,1,1)₇", "ARIMA(4,1,0)"],
-            "Granularity": ["Store × Family (Summed)", "National Daily Aggregate", "National Daily Aggregate", "National Daily Aggregate"],
-            "MAE": ["43,947", "82,415", "86,618", "94,832"],
-            "RMSE": ["58,112", "102,340", "108,950", "121,410"],
-            "R² Score": ["0.912", "0.724", "0.695", "0.621"],
-            "Status": ["Champion (-49.3% vs SARIMA)", "Decomposable Macro (-4.9%)", "Seasonal Benchmark", "Baseline"]
-        }
-        st.dataframe(pd.DataFrame(bench_data), use_container_width=True)
+    st.dataframe(load_comparison(), use_container_width=True)
 
     # ---------------------------------------------------------
     # 5. Interactive Dashboard Navigation Guide

@@ -33,37 +33,32 @@ Returns the official model comparison table, providing head-to-head performance 
 
 * **Parameters:** None
 * **Returns:** A dictionary containing:
-  * `summary`: High-level summary of model rankings.
-  * `comparison_table`: List of dictionaries representing benchmark metrics.
-  * `_chart`: Bar chart specification comparing MAE and RMSE across models.
+  * `comparison_table`: List of dictionaries, one per row of `reports/model_comparison_table.csv`.
+  * `champion_model`, `champion_mae`: Row with the lowest MAE.
+  * `seasonal_naive_mae`, `champion_change_vs_seasonal_naive`: One-step seasonal-naive baseline and the change against it.
+  * `comparison_note`: Reminder that one-step and multi-step rows are not comparable.
+  * `prophet_details`: Prophet configuration and metrics.
 
-**Example Response:**
+**Example Response (shortened):**
 ```json
 {
-  "summary": "LightGBM achieved the lowest overall test MAE (1.47) and RMSE (3.86), outperforming Prophet and SARIMA.",
+  "champion_model": "LightGBM [National] - one-step",
+  "champion_mae": 48207.94,
+  "seasonal_naive_mae": 108365.06,
+  "champion_change_vs_seasonal_naive": "-55.5%",
+  "comparison_note": "The LightGBM one-step row sees true sales up to the previous day, so it is not comparable with the classical multi-step rows. The LightGBM recursive row is the like-for-like one.",
   "comparison_table": [
     {
-      "Model": "LightGBM Regressor [Panel-Level]",
-      "MAE": 1.47,
-      "RMSE": 3.86,
-      "MAPE": 18.24,
-      "Notes": "Champion model; utilizes 49 lag, rolling, promotion, and macro features."
-    },
-    {
-      "Model": "SARIMA (2,1,2)(1,1,1)[7] [National]",
-      "MAE": 86617.78,
-      "RMSE": 136302.64,
-      "MAPE": 33.36,
-      "Notes": "Strong baseline capturing weekly seasonality on national aggregate."
+      "Model": "SARIMA (2,1,2)(1,1,1)[7]",
+      "MAE": 94592.0051,
+      "RMSE": 137635.2343,
+      "MAPE": 15.0761,
+      "SMAPE": 11.881,
+      "WMAPE": 11.1895,
+      "MASE": 1.1445,
+      "N_test_days": 338
     }
-  ],
-  "_chart": {
-    "type": "bar",
-    "title": "Model Performance Benchmark (MAE & RMSE)",
-    "x_key": "Model",
-    "y_keys": ["MAE", "RMSE"],
-    "data": [...]
-  }
+  ]
 }
 ```
 

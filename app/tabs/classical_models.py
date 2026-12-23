@@ -37,9 +37,9 @@ def render():
     sarima_fc = load_csv_artifact(SARIMA_FORECAST_PATH)
     prophet_fc = load_csv_artifact(PROPHET_FORECAST_PATH)
 
-    arima_metrics = _calc_metrics(arima_fc) or {"mae": 151425.15, "rmse": 186176.22, "mape": 38.59}
-    sarima_metrics = _calc_metrics(sarima_fc) or {"mae": 86617.79, "rmse": 136302.65, "mape": 33.36}
-    prophet_metrics = _calc_metrics(prophet_fc) or {"mae": 92550.50, "rmse": 132817.01, "mape": 32.77}
+    arima_metrics = _calc_metrics(arima_fc) or {"mae": 148851.30, "rmse": 179856.73, "mape": 19.43}
+    sarima_metrics = _calc_metrics(sarima_fc) or {"mae": 94592.01, "rmse": 137635.23, "mape": 15.08}
+    prophet_metrics = _calc_metrics(prophet_fc) or {"mae": 97145.06, "rmse": 144746.09, "mape": 32.70}
 
     have_any_forecast = any(x is not None for x in (arima_fc, sarima_fc, prophet_fc))
 
@@ -120,7 +120,7 @@ def render():
         
         m_c1, m_c2, m_c3 = st.columns(3)
         with m_c1:
-            st.metric("MAE", f"{sarima_metrics['mae']:,.0f}", delta="-42.8% vs ARIMA", delta_color="inverse", help="Mean Absolute Error on national test window")
+            st.metric("MAE", f"{sarima_metrics['mae']:,.0f}", delta=f"{(sarima_metrics['mae'] / arima_metrics['mae'] - 1) * 100:.1f}% vs ARIMA", delta_color="inverse", help="Mean Absolute Error on national test window")
         with m_c2:
             st.metric("RMSE", f"{sarima_metrics['rmse']:,.0f}", help="Root Mean Squared Error")
         with m_c3:
@@ -136,7 +136,7 @@ def render():
     with st.container(border=True):
         header_col, badge_col = st.columns([3, 1])
         with header_col:
-            st.markdown("### 3. Meta Prophet with 281 Holiday Windows")
+            st.markdown("### 3. Meta Prophet with 183 Holiday Dates")
             st.caption("Decomposable Generalized Additive Model incorporating trend changepoints and Ecuadorian national events.")
         with badge_col:
             st.markdown(
@@ -148,7 +148,7 @@ def render():
         
         m_c1, m_c2, m_c3 = st.columns(3)
         with m_c1:
-            st.metric("MAE", f"{prophet_metrics['mae']:,.0f}", delta="-38.9% vs ARIMA", delta_color="inverse", help="Mean Absolute Error on national test window")
+            st.metric("MAE", f"{prophet_metrics['mae']:,.0f}", delta=f"{(prophet_metrics['mae'] / arima_metrics['mae'] - 1) * 100:.1f}% vs ARIMA", delta_color="inverse", help="Mean Absolute Error on national test window")
         with m_c2:
             st.metric("RMSE", f"{prophet_metrics['rmse']:,.0f}", help="Root Mean Squared Error")
         with m_c3:
@@ -158,7 +158,7 @@ def render():
             if prophet_summary:
                 st.markdown(f"- **Growth Specification:** `{prophet_summary.get('growth', 'linear')}`")
                 st.markdown(f"- **Active Seasonalities:** `{', '.join(prophet_summary.get('seasonalities', []))}`")
-                st.markdown(f"- **Calendar Event Windows Modeled:** `{prophet_summary.get('n_holidays', 281)}`")
+                st.markdown(f"- **Calendar Event Windows Modeled:** `{prophet_summary.get('n_holidays', 183)}`")
                 st.markdown(f"- **Trend Changepoints:** `{prophet_summary.get('n_changepoints', 25)}`")
             else:
                 st.info(f"`{PROPHET_SUMMARY_PATH}` not found.")

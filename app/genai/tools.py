@@ -2,8 +2,8 @@ import pandas as pd
 import numpy as np
 import streamlit as st
 from sklearn.feature_extraction.text import TfidfVectorizer
-from ..data_loader import load_comparison, load_json_artifact
-from ..config import MODEL_FEATURES, FEATURE_LABELS, FAMILY_NAMES, PROPHET_SUMMARY_PATH
+from ..data_loader import benchmark_summary, load_comparison, load_json_artifact
+from ..config import MODEL_FEATURES, FEATURE_LABELS, FAMILY_NAMES, PROPHET_SUMMARY_PATH, STORES_PATH
 
 _REVERSE_FAMILY_MAP = {name.upper(): code for code, name in FAMILY_NAMES.items()}
 
@@ -41,7 +41,7 @@ GENAI_KNOWLEDGE_BASE = [
     "On April 16, 2016, a 7.8-magnitude earthquake struck Ecuador near Pedernales. "
     "Relief efforts in the following weeks led people to donate water and other "
     "essential goods, which significantly affected supermarket sales nationally "
-    "for several weeks after the earthquake (spiking sales +300% in affected categories).",
+    "for several weeks after the earthquake (a measured +20-45% lift in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline).",
 
     "Ecuador's economy is oil-dependent and WTI oil prices collapsed from over "
     "$100/barrel in mid-2014 to under $30/barrel by early 2016, straining "
@@ -77,16 +77,19 @@ GENAI_KNOWLEDGE_BASE = [
     "LightGBM in this project is trained at granular row level (store x product family x "
     "day across 1,782 series), while ARIMA, SARIMA, and Prophet are all fit on the national daily "
     "aggregate. To achieve apples-to-apples evaluation, LightGBM row predictions are summed "
-    "bottom-up: Y_hat_nat = sum(y_hat_s,f,t). This aggregation cuts national error in half "
-    "(LightGBM National MAE 43,947 vs SARIMA 86,618, a -49.3% error reduction).",
+    "bottom-up: Y_hat_nat = sum(y_hat_s,f,t). On one shared 338-day window LightGBM one step ahead has MAE 48,208, "
+    "55.5% below the one-step seasonal naive (108,365). It sees true sales up to yesterday, so it is not "
+    "comparable with SARIMA, which forecasts the whole window blind and is the best multi-step model (MAE 94,592); "
+    "LightGBM as a recursive multi-step forecast scores 107,900. An earlier claim that LightGBM beat SARIMA by "
+    "49.3% was withdrawn: it averaged only five test days and ignored that difference in information.",
 
     "Back-to-school shopping season in Ecuador falls at different times in "
     "different regions — around April-May on the coast and around August-"
     "September in the highlands — which can show up as regional demand bumps "
     "in school/office supplies that a national-only model would smooth over.",
 
-    "The interactive demo dataset bundled in the dashboard covers February 27, 2017 "
-    "to August 15, 2017 across 54 stores and 33 product families (42,768 rows). "
+    "The interactive demo dataset bundled in the dashboard covers July 17, 2017 "
+    "to August 15, 2017 across 54 stores and 33 product families (53,460 rows). "
     "Historical baseline training covers 2013-2017.",
 
     "Corporación Favorita operates 54 stores across 17 Ecuadorian cities, grouped into 5 store "
@@ -103,9 +106,9 @@ GENAI_KNOWLEDGE_BASE = [
     "and rolling statistics (7-day and 28-day rolling means and standard deviations) are strictly "
     "shifted by 1 day to prevent lookahead target leakage.",
 
-    "Classical time series models: ARIMA(4,1,0) serves as an autoregressive baseline (MAE 151,425), "
-    "SARIMA(2,1,2)(1,1,1)[7] models 7-day cyclical seasonality (MAE 86,618), and Meta Prophet "
-    "incorporates 281 holiday event windows with multiplicative seasonality (MAE 92,551)."
+    "Classical time series models: ARIMA(4,1,0) serves as an autoregressive baseline (MAE 148,851), "
+    "SARIMA(2,1,2)(1,1,1)[7] models 7-day cyclical seasonality (MAE 94,592), and Meta Prophet "
+    "incorporates 183 holiday dates with multiplicative seasonality (MAE 97,145)."
 ]
 
 @st.cache_resource
@@ -138,16 +141,21 @@ def build_tools_dict(df, model):
     def _tool_get_model_comparison(**_):
         try:
             comp = load_comparison()
+            bench = benchmark_summary()
             records = comp.to_dict(orient="records")
             # Try to attach Prophet summary metadata if available
             prophet_meta = load_json_artifact(PROPHET_SUMMARY_PATH)
             return {
                 "comparison_table": records,
-                "champion_model": "LightGBM [National Aggregate]",
-                "champion_mae": 43947.25,
-                "baseline_sarima_mae": 86617.79,
-                "error_reduction": "-49.3% MAE reduction via bottom-up aggregation",
-                "prophet_details": prophet_meta or "Default multiplicative Prophet with 281 holiday windows",
+                "champion_model": bench["best_model"],
+                "champion_mae": round(bench["best_mae"], 2),
+                "seasonal_naive_mae": round(bench["seasonal_naive_mae"], 2),
+                "champion_change_vs_seasonal_naive": f"{bench['change_vs_naive_pct']:.1f}%",
+                "comparison_note": (
+                    "The LightGBM one-step row sees true sales up to the previous day, so it is not comparable "
+                    "with the classical multi-step rows. The LightGBM recursive row is the like-for-like one."
+                ),
+                "prophet_details": prophet_meta or "Default multiplicative Prophet with 183 holiday dates",
             }
         except Exception as e:
             return {"error": f"Could not load model comparison table: {e}"}
@@ -189,6 +197,8 @@ def build_tools_dict(df, model):
             target_date_str = row["date"].strftime("%Y-%m-%d")
 
         X_row = row[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
+        if X_row.isna().any():
+            return {"error": f"Store {store} has no sales history for {FAMILY_NAMES.get(fam_code, fam_code)}, so the model cannot forecast it."}
         X_row_df = pd.DataFrame([X_row.values], columns=MODEL_FEATURES)
 
         explainer = _get_genai_shap_explainer(model)
@@ -419,11 +429,11 @@ def build_tools_dict(df, model):
 
     def _tool_get_store_directory(city=None, state=None, store_type=None, cluster=None, store_nbr=None, **_):
         """Translates geographic names to store IDs and clusters."""
-        cols = [c for c in ["store_nbr", "city", "state", "type_x", "cluster"] if c in df.columns]
-        if not cols:
-            return {"error": "Store metadata not available in current DataFrame."}
-        
-        stores_df = df[cols].drop_duplicates().sort_values("store_nbr")
+        # Read the raw store table: the feature store holds label-encoded type / cluster codes.
+        try:
+            stores_df = pd.read_csv(STORES_PATH).rename(columns={"type": "store_type"}).sort_values("store_nbr")
+        except (OSError, ValueError):
+            return {"error": "Store metadata file is not available."}
 
         if store_nbr is not None:
             stores_df = stores_df[stores_df["store_nbr"] == store_nbr]
@@ -431,9 +441,9 @@ def build_tools_dict(df, model):
             stores_df = stores_df[stores_df["city"].str.lower() == str(city).strip().lower()]
         if state is not None:
             stores_df = stores_df[stores_df["state"].str.lower() == str(state).strip().lower()]
-        if store_type is not None and "type_x" in stores_df.columns:
-            stores_df = stores_df[stores_df["type_x"].astype(str).str.upper() == str(store_type).strip().upper()]
-        if cluster is not None and "cluster" in stores_df.columns:
+        if store_type is not None:
+            stores_df = stores_df[stores_df["store_type"].astype(str).str.upper() == str(store_type).strip().upper()]
+        if cluster is not None:
             stores_df = stores_df[stores_df["cluster"] == int(cluster)]
 
         if stores_df.empty:
@@ -445,7 +455,7 @@ def build_tools_dict(df, model):
                 "store_nbr": int(r["store_nbr"]),
                 "city": r.get("city", "N/A"),
                 "state": r.get("state", "N/A"),
-                "store_type": r.get("type_x", "N/A"),
+                "store_type": r.get("store_type", "N/A"),
                 "cluster": int(r.get("cluster", 0)),
             })
         return {
@@ -550,6 +560,8 @@ def build_tools_dict(df, model):
         actual_date = row["date"].strftime("%Y-%m-%d")
 
         X_base = row[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
+        if X_base.isna().any():
+            return {"error": f"Store {store} has no sales history for {FAMILY_NAMES.get(fam_code, fam_code)}, so the model cannot forecast it."}
         baseline_pred = float(model.predict(pd.DataFrame([X_base.values], columns=MODEL_FEATURES))[0])
 
         X_sim = X_base.copy()

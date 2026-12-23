@@ -20,6 +20,23 @@ def load_data():
 def load_comparison():
     return pd.read_csv(COMPARISON_PATH)
 
+def benchmark_summary():
+    """Headline benchmark figures, always read from the canonical comparison table."""
+    comp = load_comparison()
+    best = comp.loc[comp["MAE"].idxmin()]
+    mae = comp.set_index("Model")["MAE"]
+    naive = float(mae["Seasonal Naive (one-step, y[t-7])"])
+    return {
+        "best_model": str(best["Model"]),
+        "best_mae": float(best["MAE"]),
+        "best_wmape": float(best["WMAPE"]),
+        "test_days": int(best["N_test_days"]),
+        "seasonal_naive_mae": naive,
+        "change_vs_naive_pct": (float(best["MAE"]) / naive - 1) * 100,
+        "lgbm_one_step_mae": float(mae["LightGBM [National] - one-step"]),
+        "lgbm_recursive_mae": float(mae["LightGBM [National] - recursive multi-step"]),
+    }
+
 @st.cache_data
 def load_text_artifact(path):
     if not os.path.exists(path):

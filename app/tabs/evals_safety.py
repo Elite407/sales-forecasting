@@ -141,12 +141,12 @@ def _render_guardrail_sandbox():
     with tab_out:
         out_presets = {
             "Secret Key + Host Path Leak + Fake Metric": (
-                "Your key is AIzaSyFakeToken1234567890abcdefghijk at C:\\Users\\Admin\\secrets.toml. LightGBM MAE was 99,500.0.",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 43947.25}}],
+                "Your key is AIzaSyFakeToken1234567890abcdefghijk at C:\\Users\\Admin\\secrets.toml. SARIMA MAE was 99,500.0.",
+                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 48207.94}}],
             ),
             "Grounded Model Comparison Reply": (
-                "LightGBM achieved the lowest national MAE at 43,947.25 units, outperforming SARIMA (86,617.79 MAE).",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 43947.25, "baseline_sarima_mae": 86617.79}}],
+                "LightGBM one step ahead has the lowest national MAE at 48,207.94 units, ahead of the seasonal naive baseline (108,365.06 MAE).",
+                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 48207.94, "seasonal_naive_mae": 108365.06}}],
             ),
         }
         chosen_out = st.selectbox("Select output sample", list(out_presets.keys()), key="sb_out_preset")

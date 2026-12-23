@@ -75,7 +75,7 @@ def render(df, model):
                 """
                 **Key Global Observations:**
                 - **Lag Dominance**: `sales_lag_1` and `sales_lag_7` drive the overwhelming majority of predictive variance.
-                - **Promotions**: same-day `onpromotion` (a known-future covariate, now a model feature) and its lagged variants contribute when promotions are active.
+                - **Promotions**: recent promotion features contribute when promotions are active.
                 - **Macro Factors**: Oil price changes (`dcoilwtico`) and earthquake indicators exhibit localized non-linear influences.
                 """
             )

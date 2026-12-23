@@ -1,8 +1,10 @@
+import os
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from app.config import FAMILY_NAMES, MODEL_FEATURES
+from app.config import FAMILY_NAMES, MODEL_FEATURES, REPO_ROOT
 from app.data_loader import load_comparison, load_data, load_model
 from app.genai.tools import build_tools_dict, get_genai_declarations
 
@@ -23,6 +25,11 @@ def test_feature_store_schema_and_dimensions(dataset):
         assert feat in dataset.columns, f"Missing required model feature: {feat}"
     assert dataset["store_nbr"].nunique() == 54
     assert dataset["family"].nunique() == len(FAMILY_NAMES)
+
+
+def test_app_features_match_shipped_model(lgbm_model):
+    """The app must feed the booster exactly the columns, in order, that it was trained on."""
+    assert MODEL_FEATURES == lgbm_model.feature_name()
 
 
 def test_lag_features_have_no_lookahead_leakage(dataset):
@@ -62,3 +69,23 @@ def test_all_ten_tools_registered_and_callable(dataset, lgbm_model):
     decl_names = {d.name for d in decls[0].function_declarations}
     assert len(tools_dict) == 10
     assert decl_names == set(tools_dict.keys())
+
+
+def test_model_comparison_tool_matches_benchmark_table(dataset, lgbm_model):
+    comp = load_comparison()
+    best = comp.loc[comp["MAE"].idxmin()]
+    out = build_tools_dict(dataset, lgbm_model)["get_model_comparison"]()
+    assert out["champion_model"] == best["Model"]
+    assert np.isclose(out["champion_mae"], best["MAE"], atol=0.01)
+
+
+def test_dashboard_renders_without_errors():
+    """Runs the whole Streamlit page, so a model/data/config mismatch cannot reach the live demo."""
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(os.path.join(REPO_ROOT, "app", "app.py"), default_timeout=120).run()
+    assert not at.exception, [e.value for e in at.exception]
+    # The safety tab's sandbox shows blocked attacks with st.error on purpose; anything else is a real failure.
+    errors = [e.value for e in at.error if not e.value.startswith(("**BLOCKED**", "**REJECTED**"))]
+    assert not errors, errors
+    assert len(at.tabs) >= 8

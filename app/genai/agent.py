@@ -41,7 +41,7 @@ def build_system_prompt(df, response_mode="Executive Brief"):
         "You are embedded directly in the interactive forecasting dashboard with live access to the 2013-2017 "
         "modeling pipeline and the loaded evaluation data window.\n\n"
         f"DATA CONTEXT:\n"
-        f"- Loaded interactive evaluation window: {date_min} to {date_max} (42,768 records across 54 stores and 33 families).\n"
+        f"- Loaded interactive evaluation window: {date_min} to {date_max} ({len(df):,} records across 54 stores and 33 families).\n"
         f"- Active cities in dataset: {cities}.\n"
         f"- Product family codes: {_GENAI_FAMILY_CODE_MAP}.\n\n"
         f"RESPONSE STYLE ({response_mode.upper()}):\n"
@@ -53,7 +53,7 @@ def build_system_prompt(df, response_mode="Executive Brief"):
         "3. If a question is completely unrelated to retail sales forecasting or this project, politely decline.\n\n"
         "TOOL ROUTING GUIDELINES:\n"
         "- When asked about historical macroeconomic events (the April 16, 2016 7.8M earthquake, the 2014-2016 oil crash, "
-        "the bi-monthly quincena payday cycle, bottom-up aggregation mathematics, or why LightGBM beats SARIMA by 49.3%), "
+        "the bi-monthly quincena payday cycle, bottom-up aggregation mathematics, or why the old LightGBM-beats-SARIMA claim was withdrawn), "
         "call `search_context`.\n"
         "- When the user mentions a city, state, or store type (e.g. 'stores in Quito', 'Type A hypermarkets'), "
         "call `get_store_directory` first to identify the relevant store numbers.\n"
@@ -517,7 +517,7 @@ def render_genai_tab(df, model):
     example_questions = [
         "What are the top 5 product categories by sales in Quito?",
         "What happens to Store 1 Groceries if promo items increase to 15?",
-        "Why is LightGBM superior to SARIMA on national sales?",
+        "How do LightGBM and SARIMA compare on national sales?",
         "Scan the top 5 highest sales anomalies across the network",
     ]
     example_cols = st.columns(len(example_questions))

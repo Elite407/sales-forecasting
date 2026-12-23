@@ -186,24 +186,31 @@ def panel_to_arrays(df: pd.DataFrame) -> tuple:
     return dates, sales, exog
 
 
-def sales_features_at(hist: np.ndarray, i: int, running_sum: np.ndarray) -> dict:
+def _nan_mean_std(window: np.ndarray) -> tuple:
+    """Row-wise mean and ddof=1 std ignoring NaN (pandas rolling, min_periods=1)."""
+    ok = ~np.isnan(window)
+    n = ok.sum(axis=1)
+    filled = np.where(ok, window, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(n > 0, filled.sum(axis=1) / n, np.nan)
+        sq = np.where(ok, (filled - mean[:, None]) ** 2, 0.0).sum(axis=1)
+        std = np.where(n > 1, np.sqrt(sq / (n - 1)), np.nan)
+    return mean, std
+
+
+def sales_features_at(lag_hist: np.ndarray, roll_hist: np.ndarray, i: int,
+                      run_sum: np.ndarray, run_n: np.ndarray) -> dict:
     """Sales-derived features for date index `i`, using only history strictly before `i`.
 
-    `hist[:, :i]` holds actuals in a one-step run and model predictions in a recursive run.
-    Mirrors notebook 03: lags are groupby().shift(k); rolling stats are shift(1) then
-    rolling(w) so the window is sales[i-w : i]; expanding mean is the mean of all prior sales.
+    Mirrors notebook 03: `lag_hist` is NaN before a series' first sale; `roll_hist` is
+    additionally NaN on closure days, so neither kind of structural zero enters a window.
     """
-    feats = {
-        "sales_lag_1": hist[:, i - 1],
-        "sales_lag_7": hist[:, i - 7],
-        "sales_lag_14": hist[:, i - 14],
-        "sales_lag_28": hist[:, i - 28],
-        "expanding_mean_sales": running_sum / i,
-    }
+    with np.errstate(invalid="ignore", divide="ignore"):
+        expanding = np.where(run_n > 0, run_sum / run_n, np.nan)
+    feats = {f"sales_lag_{k}": lag_hist[:, i - k] for k in (1, 7, 14, 28)}
+    feats["expanding_mean_sales"] = expanding
     for w in (7, 28):
-        window = hist[:, i - w:i]
-        feats[f"rolling_mean_{w}"] = window.mean(axis=1)
-        feats[f"rolling_std_{w}"] = window.std(axis=1, ddof=1)  # pandas .std() default
+        feats[f"rolling_mean_{w}"], feats[f"rolling_std_{w}"] = _nan_mean_std(roll_hist[:, i - w:i])
     return feats
 
 
@@ -219,29 +226,36 @@ def forecast_national(
 
     recursive=False -> one-step-ahead: true sales are re-fed as lags every day.
     recursive=True  -> genuine multi-step: the model's own predictions become its lags.
+    A series with no sale before day `i` is forecast as 0 (nothing is known about it yet).
     """
-    hist = sales.copy()
-    test_indices = np.flatnonzero(test_mask)
-    first = test_indices[0]
+    first = np.flatnonzero(test_mask)[0]
+    closed = exog["is_closed"] == 1
+    launched = np.cumsum(sales > 0, axis=1) > 0
+    if recursive:
+        # Launches after the forecast origin are unknown at the origin.
+        launched[:, first:] = launched[:, [first - 1]]
 
-    # Expanding-mean accumulator over everything strictly before `first`.
-    running_sum = hist[:, :first].sum(axis=1)
+    lag_hist = np.where(launched, sales, np.nan)
+    roll_hist = np.where(closed, np.nan, lag_hist)
+    seen = roll_hist[:, :first]
+    run_sum, run_n = np.nansum(seen, axis=1), (~np.isnan(seen)).sum(axis=1)
 
     out = {}
-    for i in range(first, hist.shape[1]):
-        feats = sales_features_at(hist, i, running_sum)
+    for i in range(first, sales.shape[1]):
+        feats = sales_features_at(lag_hist, roll_hist, i, run_sum, run_n)
         X = np.column_stack([
             feats[c] if c in SALES_DERIVED else exog[c][:, i] for c in MODEL_FEATURES
         ])
-        preds = np.clip(model.predict(X), 0, None)  # sales cannot be negative
+        preds = np.where(launched[:, i - 1], np.clip(model.predict(X), 0, None), 0.0)
 
         if test_mask[i]:
             out[pd.Timestamp(dates[i])] = float(preds.sum())
+            if recursive:
+                lag_hist[:, i] = np.where(launched[:, i], preds, np.nan)
+                roll_hist[:, i] = np.where(closed[:, i], np.nan, lag_hist[:, i])
 
-        # Advance history: own predictions (recursive) or ground truth (one-step).
-        running_sum = running_sum + hist[:, i]
-        if recursive and test_mask[i]:
-            hist[:, i] = preds
+        run_sum = run_sum + np.nan_to_num(roll_hist[:, i])
+        run_n = run_n + ~np.isnan(roll_hist[:, i])
 
     return pd.Series(out).sort_index()
 
@@ -268,6 +282,8 @@ def main() -> None:
 
     with open(MODELS / "lgbm_model.pkl", "rb") as fh:
         model = pickle.load(fh)
+    if model.feature_name() != MODEL_FEATURES:
+        raise ValueError("lgbm_model.pkl was trained on a different feature list than MODEL_FEATURES")
 
     date_index = pd.DatetimeIndex(dates)
     test_mask = date_index.isin(window)

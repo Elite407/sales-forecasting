@@ -1,5 +1,10 @@
 # Benchmark Correction — Withdrawal of the 43,947 MAE Headline
 
+> **Superseded on 2026-12-23.** The models were retrained and the numbers below are the *previous*
+> benchmark. The withdrawal of the 43,947 headline still stands. The retrain also removed two flaws:
+> LightGBM's training rows overlapped the test window in the updated notebook, and early stopping
+> used the test set. Current figures: `reports/model_comparison_table.csv`.
+
 **Date:** 2026-12-16
 **Scope:** `README.md` headline metrics, `reports/model_comparison_table.csv`,
 `notebooks/08_model_comparison_and_evaluation.ipynb`

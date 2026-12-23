@@ -1,9 +1,9 @@
 Model,MAE,RMSE,MAPE,SMAPE,WMAPE,MASE,N_test_days,Notes
-"SARIMA (2,1,2)(1,1,1)[7]",86523.7903,136392.1769,33.4224,10.139,10.2048,1.0435,337,"National daily series. Single 338-step forecast, no feedback."
-Prophet + Holidays,92849.5673,130777.9764,35.3025,11.4028,10.9509,1.1198,337,"National daily series. Single 338-step forecast, no feedback."
-LightGBM [National] - one-step,93068.181,131866.7102,21.4264,11.7314,10.9767,1.1224,337,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
-"Seasonal Naive (one-step, y[t-7])",108752.9901,170310.1009,42.1157,12.6119,12.8266,1.3116,337,Repeats the same weekday last week. THE baseline every forecast must beat.
-"ARIMA (4,1,0)",151045.4831,185830.1331,38.6339,17.7982,17.8146,1.8217,337,"National daily series. Single 338-step forecast, no feedback."
-"Seasonal Naive (multi-step, frozen origin)",158381.1718,207231.5439,39.5176,19.1235,18.6798,1.9101,337,Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.
-"Naive (one-step, y[t-1])",159708.8297,210671.2833,45.3629,18.6806,18.8364,1.9261,337,Repeats yesterday. One-step information set.
-LightGBM [National] - recursive multi-step,213431.0219,249789.6955,33.0912,27.8277,25.1725,2.5741,337,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
+LightGBM [National] - one-step,48207.9427,82653.0696,6.2391,6.3219,5.7026,0.5833,338,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
+"SARIMA (2,1,2)(1,1,1)[7]",94592.0051,137635.2343,15.0761,11.881,11.1895,1.1445,338,"National daily series. Single 338-step forecast, no feedback."
+Prophet + Holidays,97145.0563,144746.0859,32.7011,12.2588,11.4915,1.1754,338,"National daily series. Single 338-step forecast, no feedback."
+LightGBM [National] - recursive multi-step,107899.6684,132472.6612,16.2843,13.0635,12.7637,1.3055,338,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
+"Seasonal Naive (multi-step, frozen origin)",107961.2224,161635.5589,36.0129,13.2779,12.771,1.3062,338,Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.
+"Seasonal Naive (one-step, y[t-7])",108365.0628,170483.8765,12.0722,13.1628,12.8187,1.3111,338,Repeats the same weekday last week. THE baseline every forecast must beat.
+"ARIMA (4,1,0)",148851.296,179856.7268,19.4294,18.2313,17.608,1.801,338,"National daily series. Single 338-step forecast, no feedback."
+"Naive (one-step, y[t-1])",165347.3879,227751.1658,45.5981,19.7532,19.5593,2.0005,338,Repeats yesterday. One-step information set.
