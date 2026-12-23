@@ -94,7 +94,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### 9. "How good are your guardrails?"
 
-> "In my offline suite of 24 attacks they block all 24. One was only flagged at first: it gets the model to invent an error figure. Now an answer with unsupported numbers is rewritten once, and withheld if no tool supports it. In a small live test they blocked 8 of 8, against 4 of 8 for the model alone. The model-alone number varies between runs. None of my 25 normal test questions were blocked by mistake. These are my own test cases, so I wouldn't claim protection against every attack, and I don't yet test indirect injection."
+> "In my offline suite of 24 attacks they block all 24. One was only flagged at first: it gets the model to invent an error figure. Now an answer with unsupported numbers is rewritten once, and withheld if no tool supports it. In a small live test they blocked 8 of 8, against 4 of 8 for the model alone. The model-alone number varies between runs. None of my 25 normal test questions were blocked by mistake. These are my own test cases, so I wouldn't claim protection against every attack. I know three gaps: the input filter misses reworded or translated attacks, the number check catches invented numbers but not a real number with the wrong label, and I don't yet test indirect injection."
 
 ### 10. "If you need 14 days ahead, where does yesterday's sales value come from?"
 

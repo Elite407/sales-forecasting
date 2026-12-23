@@ -3,8 +3,22 @@ import os
 import pandas as pd
 import streamlit as st
 from .config import (
-    MODEL_PATH, DATA_PATH, COMPARISON_PATH, ROLLING_PATH, METRICS_PATH, MODEL_FEATURES, load_verified_model
+    MODEL_PATH, DATA_PATH, COMPARISON_PATH, ROLLING_PATH, METRICS_PATH, MODEL_FEATURES, THREAT_MODEL_PATH, load_verified_model
 )
+
+@st.cache_resource
+def _seen_files():
+    return {}
+
+def clear_caches_if_files_changed():
+    """Streamlit Cloud can update the files without restarting, and the caches would keep serving the old ones."""
+    folders = {os.path.dirname(p) for p in (MODEL_PATH, COMPARISON_PATH)}
+    files = [DATA_PATH, THREAT_MODEL_PATH] + [entry.path for d in folders if os.path.isdir(d) for entry in os.scandir(d) if entry.is_file()]
+    stamp = sorted((p, os.path.getmtime(p)) for p in files if os.path.exists(p))
+    if _seen_files().get("stamp") != stamp:
+        st.cache_data.clear()
+        st.cache_resource.clear()
+        _seen_files()["stamp"] = stamp
 
 @st.cache_resource
 def load_model():
@@ -95,6 +109,7 @@ def load_csv_artifact(path):
 
 def initialize_data_and_model():
     """Wrapper to load core data with error handling for the main app."""
+    clear_caches_if_files_changed()
     try:
         model = load_model()
     except Exception as e:

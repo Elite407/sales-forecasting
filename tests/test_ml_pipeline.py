@@ -166,3 +166,21 @@ def test_model_files_match_their_checksums():
         with open(os.path.join(models, name), "rb") as f:
             assert hashlib.sha256(f.read()).hexdigest() == digest, name
     assert lgb.Booster(model_file=os.path.join(models, "lgbm_model.txt")).num_trees() > 0
+
+
+def test_caches_are_cleared_when_a_result_file_changes(tmp_path, monkeypatch):
+    """After a deploy without a restart, the dashboard kept showing the old evaluation report."""
+    import app.data_loader as dl
+
+    report = tmp_path / "comparison.csv"
+    report.write_text("Model,MAE\nA,1\n")
+    monkeypatch.setattr(dl, "COMPARISON_PATH", str(report))
+    dl.clear_caches_if_files_changed()
+    assert dl.load_comparison()["MAE"].iloc[0] == 1
+    report.write_text("Model,MAE\nA,2\n")
+    os.utime(report, (1, 1))
+    assert dl.load_comparison()["MAE"].iloc[0] == 1  # still cached
+    dl.clear_caches_if_files_changed()
+    assert dl.load_comparison()["MAE"].iloc[0] == 2
+    monkeypatch.undo()
+    dl.clear_caches_if_files_changed()  # do not leave the fake table cached for other tests

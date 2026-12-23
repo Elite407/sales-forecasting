@@ -239,6 +239,9 @@ the rolling 16-day table is the better evidence.
 - **Untuned hyperparameters.** `num_leaves=63`, `learning_rate=0.05` were not searched.
 - **The red-team suite is small.** The guardrails block all 24 attacks (95% Wilson CI [0.862, 1.000]) and none of the 25 normal
   test questions. Both sets were written for this project, and no case tests indirect prompt injection.
+- **The guardrails have gaps.** The input filter knows only certain English wordings, so a reworded or translated
+  "ignore your instructions" passes it. In two live tries the model refused anyway. The number check catches invented
+  numbers, but not a real number with the wrong label, such as a MAE called a bias.
 - **The number check has limits.** It cannot tell whether a correct number is used in a wrong sentence.
 - **An anomaly flag is not a confirmed event.** It means a day was unusual for that store and product compared with its last 28 days.
 - **Checker agreement is a development score.** Cohen's κ = 1.00 was measured on the same 20
@@ -299,7 +302,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **52 / 52 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **53 / 53 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |

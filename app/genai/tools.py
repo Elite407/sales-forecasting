@@ -74,8 +74,8 @@ GENAI_KNOWLEDGE_BASE = [
     "the way some other Latin American retail datasets can be.",
 
     "The 'onpromotion' signal indicates how many items in a product family were "
-    "on promotion on a given day; same-day promotions rank second "
-    "in the LightGBM model's SHAP importance, far behind the 7-day rolling average of sales.",
+    "on promotion on a given day; they raise the LightGBM forecast, but less than "
+    "the 7-day rolling average of sales and yesterday's sales do.",
 
     "December is the strongest seasonal period in this dataset across most "
     "product families, especially GROCERY I, BEVERAGES, and LIQUOR/WINE/BEER, "
