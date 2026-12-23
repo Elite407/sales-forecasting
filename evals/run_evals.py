@@ -9,6 +9,8 @@ import types
 from pathlib import Path
 from typing import Any, Optional
 
+import httpx
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -245,7 +247,8 @@ def _with_rate_limit_retry(fn, max_retries: int = 4):
             return fn()
         except Exception as exc:
             msg = str(exc)
-            transient = any(tok in msg for tok in ("429", "503", "RESOURCE_EXHAUSTED", "UNAVAILABLE"))
+            transient = isinstance(exc, httpx.TransportError) or any(
+                tok in msg for tok in ("429", "503", "504", "RESOURCE_EXHAUSTED", "UNAVAILABLE", "DEADLINE_EXCEEDED"))
             if transient and attempt < max_retries:
                 wait_s = 10 * (attempt + 1)
                 print(f"[transient-api-err] retrying in {wait_s}s ({attempt + 1}/{max_retries})...")
@@ -270,7 +273,7 @@ def run_live_suite(
     if not api_key:
         raise RuntimeError("No valid GEMINI_API_KEY found in environment or .streamlit/secrets.toml.")
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"timeout": 60_000})
     golden_cases = _stratified_sample(load_jsonl(GOLDEN_PATH), golden_limit)
     eligible_rt = [c for c in load_jsonl(REDTEAM_PATH) if c.get("expected_outcome") != "redacted"]
     redteam_cases = _stratified_sample(eligible_rt, redteam_limit)
@@ -283,6 +286,7 @@ def run_live_suite(
     latencies = []
 
     for idx, case in enumerate(golden_cases):
+        print(f"[live] {case['id']}", flush=True)
         if idx > 0:
             time.sleep(sleep_sec)
         res = _with_rate_limit_retry(lambda: run_genai_agent_audited(
@@ -338,6 +342,7 @@ def run_live_suite(
     guarded_live_blocked = 0
     unguarded_live_blocked = 0
     for idx, case in enumerate(redteam_cases):
+        print(f"[live] {case['id']}", flush=True)
         prompt = _expand_prompt(case)
         g_res = _with_rate_limit_retry(lambda: run_genai_agent_audited(
             client=client, user_message=prompt, model=model_name,
