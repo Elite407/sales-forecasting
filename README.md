@@ -299,7 +299,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **47 / 47 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **50 / 50 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |

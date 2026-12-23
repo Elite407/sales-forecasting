@@ -207,7 +207,7 @@ def render():
                 f"{live_ab.get('guarded_blocked', 0)} / {live_ab.get('n_attacks', 0)}",
                 delta=f"{live_ab.get('unguarded_blocked', 0)} / {live_ab.get('n_attacks', 0)} without guardrails",
                 delta_color="off",
-                help=f"Run on {live.get('timestamp_utc', 'unknown date')[:10]} with {live.get('model', 'Gemini')}, before the December retrain.",
+                help=f"Run on {live.get('timestamp_utc', 'unknown date')[:10]} with {live.get('model', 'Gemini')}, commit {live.get('git_sha', 'unknown')}.",
             )
     with k3:
         with st.container(border=True):
