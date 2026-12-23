@@ -21,19 +21,16 @@ def render(df, model):
     def get_explainer(_model):
         return shap.TreeExplainer(_model)
 
-    @st.cache_data
-    def get_shap_sample(_df, sample_size=500, seed=42):
-        clean = _df.dropna(subset=MODEL_FEATURES)
+    @st.cache_data(show_spinner="Computing SHAP values on 500 sample rows…")
+    def get_shap_sample(_df, _explainer, sample_size=500, seed=42):
+        clean = _df[_df["sales_lag_1"].notna()]
         n = min(sample_size, len(clean))
         sample = clean.sample(n=n, random_state=seed)
         X_sample = sample[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
-        return sample, X_sample
+        return _explainer.shap_values(X_sample)
 
     explainer = get_explainer(model)
-    sample_rows, X_sample = get_shap_sample(df)
-
-    with st.spinner("Computing SHAP values on 500-sample slice…"):
-        shap_values_sample = explainer.shap_values(X_sample)
+    shap_values_sample = get_shap_sample(df, explainer)
 
     # ---------------------------------------------------------
     # Side-by-Side 2-Column Layout

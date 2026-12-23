@@ -4,9 +4,11 @@
     "yearly",
     "weekly"
   ],
-  "n_holidays": 183,
+  "seasonality_mode": "multiplicative",
+  "n_named_holidays": 15,
+  "n_holiday_dates": 105,
   "n_changepoints": 25,
-  "mae": 97145.0562880118,
-  "rmse": 144746.08594079496,
-  "mape": 32.70114931111945
+  "interval": "95%",
+  "mae_338_days": 81982.42,
+  "mae_rolling_16_days": 84359.54
 }

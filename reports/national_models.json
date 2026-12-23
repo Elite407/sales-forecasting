@@ -1,0 +1,33 @@
+{
+  "arima": {
+    "label": "ARIMA (7,1,0) raw",
+    "order": [
+      7,
+      1,
+      0
+    ],
+    "seasonal_order": null,
+    "log": false
+  },
+  "prophet": {
+    "label": "Prophet + named national holidays",
+    "mode": "multiplicative",
+    "closures": true,
+    "holidays": true
+  },
+  "sarima": {
+    "label": "SARIMA (1,0,1)(0,1,1)[7] log",
+    "order": [
+      1,
+      0,
+      1
+    ],
+    "seasonal_order": [
+      0,
+      1,
+      1,
+      7
+    ],
+    "log": true
+  }
+}

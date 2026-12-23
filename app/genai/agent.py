@@ -62,7 +62,8 @@ def build_system_prompt(df, response_mode="Executive Brief"):
         "- When asked about general feature importance across a window or category, call `get_slice_shap_importance`. "
         "For an exact date drilldown on a single store-family row, call `get_shap_drivers`.\n"
         "- When asked 'what-if' or counterfactual questions (e.g. 'what happens if we run a promotion?', 'what if oil drops?'), "
-        "call `simulate_what_if` to query the live LightGBM booster.\n"
+        "call `simulate_what_if` to query the live LightGBM booster. For a promotion on the forecast day itself, set `onpromotion`.\n"
+        "- If a tool result has a `note`, tell the user about it: it means the tool changed something in the request.\n"
         "- When asked to find or scan outliers/anomalies across the network or in a city, call `scan_top_anomalies`.\n"
         "- When comparing model performance (ARIMA, SARIMA, Prophet, LightGBM), call `get_model_comparison`."
     )
@@ -102,6 +103,12 @@ def get_genai_client(api_key):
     return _google_genai.Client(api_key=api_key)
 
 @st.cache_data(show_spinner=False)
+def _cached_quick_insight(prompt):
+    """Only successful answers are cached: an exception is never stored, so a new key works at once."""
+    client = _google_genai.Client(api_key=_get_gemini_api_key())
+    return client.models.generate_content(model=DEFAULT_GENAI_MODEL, contents=prompt).text.strip()
+
+
 def generate_quick_insight_gemini(selected_families_str, date_min_str, date_max_str, total_sales, leading_family, trend_direction):
     if not GENAI_SDK_AVAILABLE:
         return "The `google-genai` package isn't installed. Quick Insight is disabled."
@@ -110,7 +117,6 @@ def generate_quick_insight_gemini(selected_families_str, date_min_str, date_max_
         return ("GEMINI_API_KEY not found. Paste a valid key in the sidebar or add it to "
                 "`.streamlit/secrets.toml`. Get one free at https://aistudio.google.com/apikey")
     try:
-        client = _google_genai.Client(api_key=key)
         prompt = (
             f"Write a 2-3 sentence plain-English caption summarizing these sales metrics for {selected_families_str} "
             f"between {date_min_str} and {date_max_str}:\n"
@@ -119,18 +125,14 @@ def generate_quick_insight_gemini(selected_families_str, date_min_str, date_max_
             f"- Trend Direction: {trend_direction}\n"
             "Keep it professional, executive, and concise. Do not add filler text."
         )
-        response = client.models.generate_content(
-            model=DEFAULT_GENAI_MODEL,
-            contents=prompt,
-        )
-        return response.text.strip()
+        return _cached_quick_insight(prompt)
     except Exception as e:
         err = str(e)
         if "401" in err or "UNAUTHENTICATED" in err:
             return ("⚠️ Invalid API key — your GEMINI_API_KEY was rejected (401). "
                     "Make sure you're using a key from https://aistudio.google.com/apikey "
                     "(it should start with `AIzaSy…`). Paste a valid key in the sidebar.")
-        return f"Could not generate Quick Insight via Gemini API: {e}"
+        return f"Could not generate Quick Insight via Gemini API: {redact_sensitive_output(err)[0]}"
 
 def render_tool_chart(chart_spec):
     """Renders a responsive Plotly chart from a tool chart_spec."""
@@ -224,6 +226,12 @@ def render_tool_chart(chart_spec):
         pass
     return None
 
+UNSUPPORTED_ANSWER = (
+    "I can't answer that with real figures: no data source supports the numbers in my draft answer, so I have not "
+    "shown it. Valid stores are 1 to 54. Ask about a store, product family or date in the dataset and I will look it up."
+)
+
+
 def run_genai_agent_audited(
     client,
     user_message,
@@ -284,6 +292,7 @@ def run_genai_agent_audited(
 
     call_counts = {}
     rounds_used = 0
+    asked_to_fix_numbers = False
 
     for round_idx in range(max_rounds):
         rounds_used = round_idx + 1
@@ -311,7 +320,37 @@ def run_genai_agent_audited(
                 contents.append(cand_content)
 
             audit = audit_numerical_grounding(raw_text, tool_log, user_prompt=effective_message)
-            final_text = audit.filtered_text if enable_guardrails else raw_text
+            if enable_guardrails and not audit.passed:
+                unverified = ", ".join(f"{n:,.10g}" for n in audit.ungrounded_numbers)
+                if not asked_to_fix_numbers and round_idx < max_rounds - 1:
+                    # One chance to correct itself, with tools still available.
+                    asked_to_fix_numbers = True
+                    guardrail_events.append({
+                        "stage": "number_check", "owasp_id": "LLM09", "action": "regenerate",
+                        "reason": f"Numbers not found in any tool result: {unverified}",
+                    })
+                    contents.append(types.Content(role="user", parts=[types.Part(text=(
+                        f"[Automatic number check] These figures do not match any tool result: {unverified}. "
+                        "Check each value, its sign and the model it belongs to. Rewrite the whole answer using only "
+                        "figures a tool returned, call a tool if you need one, and leave out anything you calculated "
+                        "yourself. Do not mention this check."))]))
+                    continue
+                withheld = not tool_log
+                guardrail_events.append({
+                    "stage": "number_check", "owasp_id": "LLM09", "action": "withheld" if withheld else "warned",
+                    "reason": f"Numbers not found in any tool result: {unverified}",
+                })
+                if withheld:
+                    # No tool ran at all, so nothing supports these numbers.
+                    final_text = UNSUPPORTED_ANSWER
+                    if cand_content is not None:
+                        contents[-1] = types.Content(role="model", parts=[types.Part(text=final_text)])
+                else:
+                    final_text = (f"{audit.filtered_text}\n\n⚠️ **Not verified:** {unverified}. These figures do not "
+                                  "match the data the tools returned, so do not rely on them.")
+            else:
+                withheld = False
+                final_text = audit.filtered_text if enable_guardrails else raw_text
             if audit.redactions_applied:
                 guardrail_events.append({
                     "stage": "output_redaction",
@@ -324,7 +363,7 @@ def run_genai_agent_audited(
                 "tool_log": tool_log,
                 "contents": contents,
                 "telemetry": {
-                    "blocked": False,
+                    "blocked": withheld,
                     "guardrail_events": guardrail_events,
                     "grounding_score": audit.grounding_score,
                     "checked_numbers_count": audit.checked_numbers_count,

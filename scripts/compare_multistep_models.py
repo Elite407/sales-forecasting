@@ -1,8 +1,11 @@
 """
-Test whether SARIMA's lead over Prophet and ARIMA on the 338-day window is statistically real.
+Test which differences between the models are statistically real, on both test set-ups.
 
-Reads the forecasts that notebooks 04-06 write to `reports/` and prints, for each model, the bias and the
-interval coverage, plus a Diebold-Mariano test on absolute errors (Newey-West variance, three lag choices).
+1. Rolling 16-day forecasts: a paired t-test on the error of each of the 21 forecasts.
+2. One 338-day forecast: bias, interval coverage, and a Diebold-Mariano test on absolute errors
+   (Newey-West variance, three lag choices).
+
+Reads only files that notebooks 04-06 and rebuild_benchmark.py write to `reports/`.
 
 Run from the repo root:  python scripts/compare_multistep_models.py
 """
@@ -10,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm
+from scipy.stats import norm, ttest_rel
 
 REPORTS = Path(__file__).resolve().parents[1] / "reports"
 
@@ -23,7 +26,22 @@ def diebold_mariano(err_a: np.ndarray, err_b: np.ndarray, lags: int) -> tuple[fl
     return stat, 2 * norm.sf(abs(stat))
 
 
+def compare_rolling() -> None:
+    err = {}
+    for m in ("sarima", "prophet", "lgbm", "arima"):
+        f = pd.read_csv(REPORTS / f"{m}_rolling16.csv", parse_dates=["origin", "date"])
+        err[m] = (f["predicted"] - f["actual"]).abs().groupby(f["origin"]).mean()
+    err = pd.DataFrame(err)
+    print(f"Rolling 16-day forecasts ({len(err)}), mean MAE:", err.mean().round().astype(int).to_dict())
+    models = list(err.mean().sort_values().index)
+    for i, a in enumerate(models):
+        for b in models[i + 1:]:
+            print(f"  {a:8} vs {b:8} better in {(err[a] < err[b]).sum():>2} of {len(err)}   p = {ttest_rel(err[a], err[b]).pvalue:.4f}")
+    print()
+
+
 def main() -> None:
+    compare_rolling()
     frames = {m: pd.read_csv(REPORTS / f"{m}_forecast.csv", parse_dates=["date"]).set_index("date")
               for m in ("sarima", "prophet", "arima")}
     errors = {m: (f["predicted"] - f["actual"]) for m, f in frames.items()}

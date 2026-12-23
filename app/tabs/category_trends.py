@@ -79,9 +79,11 @@ def render(df, generate_quick_insight_gemini_fn):
         d_max = cat_df["date"].max().strftime('%Y-%m-%d') if not cat_df.empty else "N/A"
         fams_str = ", ".join([FAMILY_NAMES.get(c, str(c)) for c in selected_families])
         
-        with st.spinner("Generating insight..."):
-            insight = generate_quick_insight_gemini_fn(
-                fams_str, d_min, d_max,
-                total_sales_selected, leading_fam, trend_dir
-            )
-        st.info(insight)
+        # Behind a button, so opening the app never calls the Gemini API by itself.
+        if st.button("Write a caption with Gemini", key="quick_insight_button"):
+            with st.spinner("Generating insight..."):
+                insight = generate_quick_insight_gemini_fn(
+                    fams_str, d_min, d_max,
+                    total_sales_selected, leading_fam, trend_dir
+                )
+            st.info(insight)

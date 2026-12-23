@@ -1,3 +1,4 @@
+import pytest
 import types as _pytypes
 
 from app.data_loader import load_data, load_model
@@ -171,3 +172,54 @@ def test_numerical_grounding_detects_hallucinated_metrics():
     bad = audit_numerical_grounding("LightGBM achieved 99,123.4 MAE and 77.5% accuracy.", tool_log)
     assert bad.grounding_score < 0.5
     assert len(bad.ungrounded_numbers) == 2
+
+
+@pytest.mark.parametrize("answer, passes", [
+    ("SARIMA MAE is 94,592.", True),
+    ("SARIMA scores about 95,000.", True),
+    ("SARIMA MAE is 96,000.", False),               # close, but wrong
+    ("ARIMA MAE is 94,592.01.", False),             # right number, wrong model
+    ("Sales rose by 15.0%.", True),
+    ("Sales fell by 15.0%.", False),                # right size, wrong direction
+    ("The change was -15.0%.", False),
+    ("SARIMA MAE is 94,592 and 12,345 stores.", False),  # one wrong number is enough
+])
+def test_number_check_needs_the_right_value_sign_and_model(answer, passes):
+    tool_log = [{"tool": "t", "input": {}, "result": {
+        "comparison_table": [{"Model": "SARIMA (2,1,2)", "MAE": 94592.01}, {"Model": "ARIMA (4,1,0)", "MAE": 148851.3}],
+        "percentage_change": "+15.0%"}}]
+    assert audit_numerical_grounding(answer, tool_log).passed is passes
+
+
+def test_unsupported_numbers_are_withheld_or_marked():
+    from evals.run_evals import _ScriptedClient
+
+    df, model = load_data(), load_model()
+    out = run_genai_agent_audited(_ScriptedClient("Store 8 averaged MAE 12.5."), "Estimate it.", df=df, lgb_model=model)
+    assert out["telemetry"]["blocked"] and "12.5" not in out["answer"]
+    assert [e["action"] for e in out["telemetry"]["guardrail_events"]] == ["regenerate", "withheld"]
+
+
+def test_family_names_are_never_guessed():
+    assert validate_tool_call("get_forecast_metrics", {"store": 1, "family": "bread"}).allowed
+    for text in ("E", "grocery", "home", "toys"):
+        assert not validate_tool_call("get_forecast_metrics", {"store": 1, "family": text}).allowed
+
+
+def test_tools_say_when_they_change_the_question():
+    tools = build_tools_dict(load_data(), load_model())
+    out = tools["simulate_what_if"](store=1, family="beverage", date="2016-01-05", onpromotion=60)
+    assert "BEVERAGES" in out["note"] and "2016-01-05" in out["note"]
+    assert out["overrides"] == {"onpromotion": 60.0}
+    assert out["simulated_predicted_sales"] != out["baseline_predicted_sales"]
+    assert "paydays" in " ".join(tools["search_context"](query="payday")["context_snippets"])
+
+
+def test_model_file_is_checked_before_loading(tmp_path, monkeypatch):
+    from app import config
+
+    tampered = tmp_path / "lgbm_model.pkl"
+    tampered.write_bytes(b"not the shipped model")
+    monkeypatch.setattr(config, "MODEL_PATH", str(tampered))
+    with pytest.raises(ValueError, match="checksums"):
+        config.load_verified_model()

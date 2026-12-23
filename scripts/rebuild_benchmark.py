@@ -10,21 +10,25 @@ The original benchmark compared models that did not see the same problem:
    re-fed every day. ARIMA/SARIMA/Prophet produced a single 338-step forecast with no
    feedback. Lower error for LightGBM was partly a consequence of a richer information
    set, not only a better model.
-2. **Different test windows.** `data/feature_store.csv` is a 249-date random sample of
+2. **Different test windows.** `data/feature_store.csv` was a 249-date random sample of
    the dense panel, so the LightGBM test split covered ~50 scattered dates spread over a
    year. The classical models used 338 *consecutive* national days.
 3. **No naive baseline.** Neither a naive nor a seasonal-naive forecast was reported, so
    there was no way to tell whether any model beat "assume last week repeats".
 4. **No scale-free metric.** MAPE/SMAPE are unstable on retail data containing zeros.
 
-This script fixes all four. Every model is scored on the identical national daily window
-(2016-09-12 .. 2017-08-15, the window the stored classical forecasts already use), with
-MASE and WMAPE alongside the original metrics.
+This script fixes all four, and scores every model on the horizon the business needs:
+
+- **Headline:** 21 rolling 16-day forecasts over the test window. Every model sees real sales up to the day
+  before each forecast starts and nothing after it. Oil prices are frozen at their last known value.
+- **Second table:** one day ahead, and one 338-day forecast from a single origin, on the same test days.
 
 Outputs
 -------
-- `reports/model_comparison_table.csv` : canonical table, the single source of truth
-- `reports/benchmark_metrics.json`     : same numbers plus run metadata
+- `reports/rolling_16day_benchmark.csv`: the headline table
+- `reports/model_comparison_table.csv` : one-day-ahead and 338-day results
+- `reports/lgbm_rolling16.csv`         : LightGBM's national rolling forecasts
+- `reports/benchmark_metrics.json`     : all numbers plus run metadata
 
 Run from the repo root:  python scripts/rebuild_benchmark.py
 """
@@ -33,11 +37,16 @@ from __future__ import annotations
 
 import json
 import pickle
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import ttest_1samp
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import national_models as nm
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -54,11 +63,12 @@ MODEL_FEATURES = [
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
     "expanding_mean_sales", "dcoilwtico", "onpromotion",
     "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
-    "is_holiday", "is_closed", "is_earthquake_period",
+    "is_holiday", "is_event", "is_closed", "is_earthquake_period",
 ]
 
 # Sales-derived features must be recomputed from the (possibly predicted) history.
-# Everything else is known in advance at forecast time and may be used as-is.
+# Calendar and promotions are known in advance and may be used as-is. Oil prices are not: a multi-step
+# forecast keeps the last price known when it was made (see forecast_national).
 SALES_DERIVED = {
     "sales_lag_1", "sales_lag_7", "sales_lag_14", "sales_lag_28",
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
@@ -106,14 +116,14 @@ def build_dense_panel() -> pd.DataFrame:
     """
     print("Loading dense panel (data/clean_merged.csv)...")
     wanted = {"date", "store_nbr", "family", "sales", "onpromotion",
-              "dcoilwtico", "is_holiday", "is_closed"}
+              "dcoilwtico", "is_holiday", "is_event", "is_closed"}
     df = pd.read_csv(
         DATA / "clean_merged.csv",
         parse_dates=["date"],
-        usecols=lambda c: c in wanted,   # is_closed is absent in pre-fix data
+        usecols=lambda c: c in wanted,
     )
-    if "is_closed" not in df.columns:
-        df["is_closed"] = 0
+    if wanted - set(df.columns):
+        raise ValueError(f"clean_merged.csv is out of date, run notebook 01 first: missing {wanted - set(df.columns)}")
 
     fams = sorted(df["family"].unique())
     df["family_code"] = df["family"].map({f: i for i, f in enumerate(fams)})
@@ -154,7 +164,9 @@ def build_dense_panel() -> pd.DataFrame:
     # Forward-fill only (no interpolation): the last known price is what a forecaster
     # has; interpolation would peek at the next trading day (M9). bfill only seeds the
     # single leading gap with the first known price.
-    df["dcoilwtico"] = df["dcoilwtico"].ffill().bfill()
+    # The newest price a forecaster has is the previous day's (M31).
+    prices = df.drop_duplicates("date").set_index("date")["dcoilwtico"].sort_index().ffill().bfill()
+    df["dcoilwtico"] = df["date"].map(prices.shift(1).bfill())
     return df
 
 
@@ -174,8 +186,8 @@ def panel_to_arrays(df: pd.DataFrame) -> tuple:
     cols = df.set_index(["store_nbr", "family_code"]).index.map(key_idx).to_numpy()
 
     def to_grid(col: str) -> np.ndarray:
-        grid = np.full((n_series, n_dates), np.nan, dtype=np.float64)
-        grid[cols, rows] = df[col].to_numpy(dtype=np.float64)
+        grid = np.full((n_series, n_dates), np.nan, dtype=np.float64 if col == "sales" else np.float32)
+        grid[cols, rows] = df[col].to_numpy()
         return grid
 
     sales = to_grid("sales")
@@ -234,6 +246,11 @@ def forecast_national(
     if recursive:
         # Launches after the forecast origin are unknown at the origin.
         launched[:, first:] = launched[:, [first - 1]]
+        # So are oil prices: keep the last one known at the origin.
+        oil = exog["dcoilwtico"].copy()
+        oil[:, first:] = oil[:, [first]]
+        exog = {**exog, "dcoilwtico": oil}
+    last = np.flatnonzero(test_mask)[-1]
 
     lag_hist = np.where(launched, sales, np.nan)
     roll_hist = np.where(closed, np.nan, lag_hist)
@@ -241,7 +258,7 @@ def forecast_national(
     run_sum, run_n = np.nansum(seen, axis=1), (~np.isnan(seen)).sum(axis=1)
 
     out = {}
-    for i in range(first, sales.shape[1]):
+    for i in range(first, last + 1):
         feats = sales_features_at(lag_hist, roll_hist, i, run_sum, run_n)
         X = np.column_stack([
             feats[c] if c in SALES_DERIVED else exog[c][:, i] for c in MODEL_FEATURES
@@ -263,16 +280,13 @@ def forecast_national(
 # ---------------------------------------------------------------------------- driver
 def main() -> None:
     # --- 1. the shared test window, taken from the stored classical forecasts ----
-    classical = {}
-    for name, fname in [
-        ("ARIMA (4,1,0)", "arima_forecast.csv"),
-        ("SARIMA (2,1,2)(1,1,1)[7]", "sarima_forecast.csv"),
-        ("Prophet + Holidays", "prophet_forecast.csv"),
-    ]:
-        f = pd.read_csv(REPORTS / fname, parse_dates=["date"]).set_index("date").sort_index()
-        classical[name] = f
+    choice = nm.load_choice()
+    names = {"arima": choice["arima"]["label"].rsplit(" ", 1)[0], "sarima": choice["sarima"]["label"].rsplit(" ", 1)[0],
+             "prophet": "Prophet"}
+    classical = {name: pd.read_csv(REPORTS / f"{kind}_forecast.csv", parse_dates=["date"]).set_index("date").sort_index()
+                 for kind, name in names.items()}
 
-    reference = classical["SARIMA (2,1,2)(1,1,1)[7]"]
+    reference = classical[names["sarima"]]
     window = reference.index
     print(f"Classical test window: {window.min().date()} .. {window.max().date()} ({len(window)} days)")
 
@@ -388,6 +402,44 @@ def main() -> None:
         horizon_df["lgbm_recursive_MAE"] < horizon_df["seasonal_naive_frozen_MAE"])
     horizon_df.to_csv(REPORTS / "horizon_benchmark.csv", index=False)
 
+    # --- 6c. HEADLINE: rolling 16-day forecasts, every model --------------------------------
+    print("\nRolling 16-day forecasts (LightGBM recursive, oil frozen at each origin)...")
+    y = nm.load_national()
+    first = len(y) - len(nm.split(y)[1])
+    actual_by_date = national.reindex(y.index)
+    blocks = []
+    for o in nm.rolling_origins(y, first):
+        mask = date_index.isin(y.index[o:o + nm.HORIZON])
+        fc = forecast_national(model, dates, sales, exog, mask, recursive=True)
+        blocks.append(nm._block(actual_by_date, o, fc.to_numpy()))
+    lgbm = pd.concat(blocks, ignore_index=True)
+    lgbm.to_csv(REPORTS / "lgbm_rolling16.csv", index=False)
+    rolling = {
+        "LightGBM (bottom-up, recursive)": lgbm,
+        **{name: pd.read_csv(REPORTS / f"{kind}_rolling16.csv", parse_dates=["origin", "date"])
+           for kind, name in names.items()},
+        "Seasonal naive": nm.rolling_seasonal_naive(y, first),
+    }
+    by_origin = {name: (f["predicted"] - f["actual"]).abs().groupby(f["origin"]).mean() for name, f in rolling.items()}
+    rows = []
+    for name, f in rolling.items():
+        assert list(f["date"]) == list(lgbm["date"]) and np.allclose(f["actual"], lgbm["actual"], rtol=1e-4), name
+        s = nm.score(f)
+        diff = by_origin[name] - by_origin["Seasonal naive"]
+        rows.append({
+            "Model": name, "MAE": round(s["MAE"], 2), "WMAPE": round(s["WMAPE"], 4), "Bias": round(s["bias"], 2),
+            "Beats_seasonal_naive": f"{int((diff < 0).sum())} of {len(diff)}" if name != "Seasonal naive" else "",
+            "p_vs_seasonal_naive": round(float(ttest_1samp(diff, 0).pvalue), 4) if name != "Seasonal naive" else np.nan,
+            "Interval_95_coverage": round(nm.coverage(f), 1) if "lower_ci" in f else np.nan,
+            "forecasts": len(diff), "days_scored": len(f),
+        })
+    rolling_table = pd.DataFrame(rows).sort_values("MAE").reset_index(drop=True)
+    rolling_table.to_csv(REPORTS / "rolling_16day_benchmark.csv", index=False)
+    best, second = rolling_table["Model"].iloc[:2]
+    p_top = float(ttest_1samp(by_origin[best] - by_origin[second], 0).pvalue)
+    print(rolling_table.to_string(index=False))
+    print(f"{best} vs {second}: paired t-test over {len(by_origin[best])} forecasts, p = {p_top:.3f}")
+
     # --- 7. write the canonical table ---------------------------------------------
     table = pd.DataFrame(results).T
     table.index.name = "Model"
@@ -405,6 +457,8 @@ def main() -> None:
         "panel_vs_stored_actual_max_abs_diff": round(drift, 4),
         "metrics": {m: {k: round(v, 4) for k, v in vals.items()} for m, vals in results.items()},
         "horizon_sweep": horizon_rows,
+        "rolling_16_day": rolling_table.astype(object).where(rolling_table.notna(), None).to_dict(orient="records"),
+        "rolling_top_two_p_value": round(p_top, 4),
         "notes": notes,
     }
     (REPORTS / "benchmark_metrics.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")

@@ -1,0 +1,304 @@
+"""Shared code for the national daily models (ARIMA, SARIMA, Prophet).
+
+Notebooks 04, 05 and 06 and scripts/rebuild_benchmark.py all import from here, so the model that is
+validated is always the model that is shipped.
+
+Every choice (orders, log scale, Prophet set-up) is made on TRAINING days only: parameters are fitted on
+the days before the validation period, then scored on rolling 16-day forecasts through the last 336
+training days. The test window is never used to choose anything.
+
+    python scripts/national_models.py            # run the selection, write reports/national_model_selection.csv
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import sys
+import warnings
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+import numpy as np
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data"
+REPORTS = ROOT / "reports"
+SELECTION_CSV = REPORTS / "national_model_selection.csv"
+CHOICE_JSON = REPORTS / "national_models.json"
+
+HORIZON = 16          # the business horizon: the Kaggle task forecasts 16 days
+N_ORIGINS = 21        # 21 x 16 = 336 days
+TRAIN_SHARE = 0.8
+RAW_SCALE = 1e5       # raw sales are divided by this so the optimiser sees parameters of similar size
+
+# (order, seasonal_order). The first entry of each list is the order shipped before this selection existed.
+ARIMA_CANDIDATES = [((4, 1, 0), None), ((7, 1, 0), None), ((2, 1, 2), None), ((7, 1, 1), None)]
+SARIMA_CANDIDATES = [
+    ((2, 1, 2), (1, 1, 1, 7)), ((4, 1, 0), (2, 1, 0, 7)), ((0, 1, 1), (0, 1, 1, 7)),
+    ((1, 1, 1), (0, 1, 1, 7)), ((2, 1, 1), (0, 1, 1, 7)), ((1, 0, 1), (0, 1, 1, 7)),
+]
+# Each Prophet variant changes one thing compared with the line above it.
+PROPHET_VARIANTS = {
+    "basic additive": dict(mode="additive", closures=False, holidays=False),
+    "+ closure dates": dict(mode="additive", closures=True, holidays=False),
+    "+ multiplicative seasonality": dict(mode="multiplicative", closures=True, holidays=False),
+    "+ named national holidays": dict(mode="multiplicative", closures=True, holidays=True),
+}
+
+
+# ------------------------------------------------------------------------------- data
+def load_national() -> pd.Series:
+    """National sales per calendar day. 25 December has no rows (stores closed), so it is a true 0."""
+    df = pd.read_csv(DATA / "train.csv", usecols=["date", "sales"], parse_dates=["date"],
+                     dtype={"sales": "float32"})
+    daily = df.astype({"sales": "float64"}).groupby("date")["sales"].sum()
+    return daily.asfreq("D").fillna(0.0)
+
+
+def split(y: pd.Series) -> tuple[pd.Series, pd.Series]:
+    n = int(len(y) * TRAIN_SHARE)
+    return y.iloc[:n], y.iloc[n:]
+
+
+def closure_flags(index: pd.DatetimeIndex) -> pd.DataFrame:
+    """One flag per closure date: 25 December is a full closure, on 1 January almost no store opens."""
+    return pd.DataFrame({
+        "closed_25dec": ((index.month == 12) & (index.day == 25)).astype(float),
+        "closed_1jan": ((index.month == 1) & (index.day == 1)).astype(float),
+    }, index=index)
+
+
+def rolling_origins(y: pd.Series, first: int, horizon: int = HORIZON) -> list[int]:
+    """Positions of the first forecast day of every complete, non-overlapping block from `first` on."""
+    return list(range(first, len(y) - horizon + 1, horizon))
+
+
+# ---------------------------------------------------------------------------- (S)ARIMA
+class SarimaForecaster:
+    """SARIMAX with closure flags, fitted on log sales or on sales divided by a constant."""
+
+    def __init__(self, order, seasonal_order=None, log=True):
+        self.order, self.seasonal_order, self.log = tuple(order), tuple(seasonal_order or (0, 0, 0, 0)), log
+
+    def _to_model(self, y):
+        return np.log1p(y) if self.log else y / RAW_SCALE
+
+    def _to_units(self, v):
+        return np.clip(np.expm1(v) if self.log else v * RAW_SCALE, 0, None)
+
+    def fit(self, y: pd.Series, maxiter: int = 500) -> "SarimaForecaster":
+        from statsmodels.tsa.statespace.sarimax import SARIMAX
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = SARIMAX(self._to_model(y), exog=closure_flags(y.index), order=self.order,
+                            seasonal_order=self.seasonal_order,
+                            enforce_stationarity=True, enforce_invertibility=True)
+            self.result = model.fit(disp=False, maxiter=maxiter)
+        # "converged" is only the optimiser's opinion: also check that it left its starting point.
+        moved = np.abs(np.asarray(self.result.params) - np.asarray(model.start_params))
+        self.converged = bool(self.result.mle_retvals.get("converged")) and bool((moved > 1e-8).all())
+        return self
+
+    def update(self, y_new: pd.Series) -> "SarimaForecaster":
+        """Same parameters, state brought up to date with newly observed days."""
+        out = SarimaForecaster(self.order, self.seasonal_order, self.log)
+        out.result = self.result.append(self._to_model(y_new), exog=closure_flags(y_new.index), refit=False)
+        out.converged = self.converged
+        return out
+
+    def forecast(self, index: pd.DatetimeIndex, alpha: float = 0.05) -> pd.DataFrame:
+        fc = self.result.get_forecast(steps=len(index), exog=closure_flags(index))
+        ci = np.asarray(fc.conf_int(alpha=alpha))
+        return pd.DataFrame({
+            "predicted": self._to_units(np.asarray(fc.predicted_mean)),
+            "lower_ci": self._to_units(ci[:, 0]),
+            "upper_ci": self._to_units(ci[:, 1]),
+        }, index=index)
+
+    def label(self) -> str:
+        name = str(self.order).replace(" ", "")
+        if any(self.seasonal_order):
+            p, d, q, s = self.seasonal_order
+            return f"SARIMA {name}({p},{d},{q})[{s}]"
+        return f"ARIMA {name}"
+
+
+def rolling_sarima(y: pd.Series, first: int, order, seasonal_order, log) -> pd.DataFrame:
+    """Parameters fitted once before `first`; the state is updated with real sales before every origin."""
+    model = SarimaForecaster(order, seasonal_order, log).fit(y.iloc[:first])
+    rows, at = [], first
+    for o in rolling_origins(y, first):
+        if o > at:
+            model, at = model.update(y.iloc[at:o]), o
+        rows.append(_block(y, o, model.forecast(y.index[o:o + HORIZON])["predicted"]))
+    out = pd.concat(rows, ignore_index=True)
+    out.attrs.update(aic=float(model.result.aic), converged=model.converged)
+    return out
+
+
+# ------------------------------------------------------------------------------ Prophet
+def prophet_holidays(closures: bool, holidays: bool) -> pd.DataFrame | None:
+    """Closure dates as their own effects, and national holidays named by description.
+
+    Transferred holidays (normal working days), make-up work days, and regional or local holidays are
+    left out: they do not describe a national day off.
+    """
+    frames = []
+    if closures:
+        years = range(2013, 2018)
+        for name, md in (("closed_25dec", "12-25"), ("closed_1jan", "01-01")):
+            frames.append(pd.DataFrame({"ds": pd.to_datetime([f"{y}-{md}" for y in years]), "holiday": name}))
+    if holidays:
+        h = pd.read_csv(DATA / "holidays_events.csv", parse_dates=["date"])
+        h = h[(h["locale"] == "National") & (~h["transferred"].astype(bool))
+              & (h["type"].isin(["Holiday", "Transfer", "Bridge", "Additional"]))]
+        name = (h["description"].str.replace(r"^(Traslado|Puente)\s+", "", regex=True)
+                .str.replace(r"[+-]\d+$", "", regex=True).str.strip())
+        h = pd.DataFrame({"ds": h["date"], "holiday": name + np.where(h["type"] == "Additional", " (eve)", "")})
+        md = h["ds"].dt.strftime("%m-%d")
+        frames.append(h[~md.isin(["12-25", "01-01"])].drop_duplicates(["ds", "holiday"]))
+    return pd.concat(frames, ignore_index=True) if frames else None
+
+
+def fit_prophet(y: pd.Series, mode: str, closures: bool, holidays: bool):
+    from prophet import Prophet
+    logging.getLogger("prophet").setLevel(logging.WARNING)
+    logging.getLogger("cmdstanpy").disabled = True
+    m = Prophet(holidays=prophet_holidays(closures, holidays), yearly_seasonality=True, weekly_seasonality=True,
+                seasonality_mode=mode, interval_width=0.95)
+    m.fit(pd.DataFrame({"ds": y.index, "y": y.to_numpy()}), seed=42)
+    return m
+
+
+def forecast_prophet(m, index: pd.DatetimeIndex) -> pd.DataFrame:
+    np.random.seed(42)
+    f = m.predict(pd.DataFrame({"ds": index}))
+    return pd.DataFrame({"predicted": f["yhat"].clip(lower=0).to_numpy(),
+                         "lower_ci": f["yhat_lower"].clip(lower=0).to_numpy(),
+                         "upper_ci": f["yhat_upper"].clip(lower=0).to_numpy()}, index=index)
+
+
+def rolling_prophet(y: pd.Series, first: int, **variant) -> pd.DataFrame:
+    """Prophet has no state to update, so it is refitted before every origin."""
+    return pd.concat([
+        _block(y, o, forecast_prophet(fit_prophet(y.iloc[:o], **variant), y.index[o:o + HORIZON])["predicted"])
+        for o in rolling_origins(y, first)
+    ], ignore_index=True)
+
+
+def rolling_seasonal_naive(y: pd.Series, first: int) -> pd.DataFrame:
+    """Repeats the last observed week over the 16 days."""
+    return pd.concat([
+        _block(y, o, pd.Series(y.iloc[o - 7:o].to_numpy()[np.arange(HORIZON) % 7]))
+        for o in rolling_origins(y, first)
+    ], ignore_index=True)
+
+
+# ------------------------------------------------------------------------------ scoring
+def _block(y: pd.Series, o: int, predicted) -> pd.DataFrame:
+    return pd.DataFrame({
+        "origin": y.index[o - 1], "date": y.index[o:o + HORIZON], "horizon": np.arange(1, HORIZON + 1),
+        "actual": y.iloc[o:o + HORIZON].to_numpy(), "predicted": np.asarray(predicted),
+    })
+
+
+def score(f: pd.DataFrame) -> dict:
+    err = f["predicted"] - f["actual"]
+    return {"MAE": float(err.abs().mean()), "bias": float(err.mean()),
+            "WMAPE": float(err.abs().sum() / f["actual"].sum() * 100)}
+
+
+def _run(job):
+    kind, label, kwargs = job
+    y, _ = split(load_national())
+    first = len(y) - N_ORIGINS * HORIZON
+    if kind == "prophet":
+        f = rolling_prophet(y, first, **kwargs)
+    else:
+        f = rolling_sarima(y, first, **kwargs)
+    return {"family": kind, "model": label, **{k: round(v, 2) for k, v in score(f).items()},
+            "converged": f.attrs.get("converged", True), "config": json.dumps(kwargs)}
+
+
+def select(workers: int = 4) -> pd.DataFrame:
+    """Score every candidate on rolling 16-day forecasts inside the training data."""
+    jobs = []
+    for kind, candidates in (("arima", ARIMA_CANDIDATES), ("sarima", SARIMA_CANDIDATES)):
+        for order, seasonal in candidates:
+            for log in (False, True):
+                label = SarimaForecaster(order, seasonal, log).label() + (" log" if log else " raw")
+                jobs.append((kind, label, dict(order=order, seasonal_order=seasonal, log=log)))
+    jobs += [("prophet", f"Prophet {name}", v) for name, v in PROPHET_VARIANTS.items()]
+    with ProcessPoolExecutor(workers) as pool:
+        rows = list(pool.map(_run, jobs))
+    y, _ = split(load_national())
+    naive = score(rolling_seasonal_naive(y, len(y) - N_ORIGINS * HORIZON))
+    rows.append({"family": "baseline", "model": "Seasonal naive", **{k: round(v, 2) for k, v in naive.items()},
+                 "converged": True, "config": "{}"})
+    table = pd.DataFrame(rows).sort_values(["family", "MAE"]).reset_index(drop=True)
+    table["chosen"] = False
+    for kind in ("arima", "sarima", "prophet"):
+        ok = table[(table["family"] == kind) & table["converged"]]
+        table.loc[ok["MAE"].idxmin(), "chosen"] = True
+    return table
+
+
+def load_choice() -> dict:
+    """The configuration chosen by the selection, keyed by arima / sarima / prophet."""
+    return json.loads(CHOICE_JSON.read_text(encoding="utf-8"))
+
+
+# ------------------------------------------------------------- the chosen models, evaluated
+def fit_chosen(kind: str, y: pd.Series):
+    """Fit the selected configuration of `kind` on `y`. Returns (model, forecast function)."""
+    cfg = {k: v for k, v in load_choice()[kind].items() if k != "label"}
+    if kind == "prophet":
+        m = fit_prophet(y, **cfg)
+        return m, lambda index: forecast_prophet(m, index)
+    m = SarimaForecaster(**cfg).fit(y)
+    return m, m.forecast
+
+
+def rolling_chosen(kind: str, y: pd.Series, first: int) -> pd.DataFrame:
+    if kind == "seasonal_naive":
+        return rolling_seasonal_naive(y, first)
+    cfg = {k: v for k, v in load_choice()[kind].items() if k != "label"}
+    return rolling_prophet(y, first, **cfg) if kind == "prophet" else rolling_sarima(y, first, **cfg)
+
+
+def error_quantiles(f: pd.DataFrame, level: float = 0.95) -> tuple[float, float]:
+    """Quantiles of actual / predicted over past rolling forecasts, closure days left out."""
+    open_days = closure_flags(pd.DatetimeIndex(f["date"])).sum(axis=1).to_numpy() == 0
+    ratio = (f["actual"] / f["predicted"])[open_days]
+    return float(ratio.quantile((1 - level) / 2)), float(ratio.quantile((1 + level) / 2))
+
+
+def evaluate_rolling(kind: str) -> pd.DataFrame:
+    """Rolling 16-day test forecasts. The 95% interval comes from the same model's errors on training days."""
+    y = load_national()
+    train, _ = split(y)
+    past = rolling_chosen(kind, train, len(train) - N_ORIGINS * HORIZON)
+    low, high = error_quantiles(past)
+    f = rolling_chosen(kind, y, len(train))
+    return f.assign(lower_ci=f["predicted"] * low, upper_ci=f["predicted"] * high)
+
+
+def coverage(f: pd.DataFrame) -> float:
+    return float(f["actual"].between(f["lower_ci"], f["upper_ci"]).mean() * 100)
+
+
+def main() -> None:
+    table = select(int(sys.argv[1]) if len(sys.argv) > 1 else 4)
+    table.to_csv(SELECTION_CSV, index=False)
+    choice = {r["family"]: {"label": r["model"], **json.loads(r["config"])}
+              for _, r in table[table["chosen"]].iterrows()}
+    CHOICE_JSON.write_text(json.dumps(choice, indent=2), encoding="utf-8")
+    print(table.drop(columns="config").to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()

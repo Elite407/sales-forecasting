@@ -1,31 +1,43 @@
+import functools
+import inspect
+import re
+
 import pandas as pd
 import numpy as np
 import streamlit as st
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
+from .families import match_family
 from ..data_loader import benchmark_summary, load_comparison, load_json_artifact
 from ..config import MODEL_FEATURES, FEATURE_LABELS, FAMILY_NAMES, PROPHET_SUMMARY_PATH, STORES_PATH
 
-_REVERSE_FAMILY_MAP = {name.upper(): code for code, name in FAMILY_NAMES.items()}
-
 def _resolve_family_code(family):
-    """Normalize family input to integer family code (0-32)."""
-    if family is None:
-        return None
+    """Normalize family input to integer family code (0-32), or None when it is unknown or ambiguous."""
     try:
-        val = int(family)
-        if val in FAMILY_NAMES:
-            return val
-    except (ValueError, TypeError):
-        pass
-    
-    clean_str = str(family).strip().upper()
-    if clean_str in _REVERSE_FAMILY_MAP:
-        return _REVERSE_FAMILY_MAP[clean_str]
-    # Check partial match
-    for name, code in _REVERSE_FAMILY_MAP.items():
-        if clean_str in name or name in clean_str:
-            return code
-    return None
+        return None if family is None else match_family(family)[0]
+    except ValueError:
+        return None
+
+
+def _resolves_family(fn):
+    """Resolve `family` once for every tool: unknown or ambiguous names are errors, replacements get a note."""
+    @functools.wraps(fn)
+    def wrapper(**kwargs):
+        note = None
+        if kwargs.get("family") is not None:
+            try:
+                kwargs["family"], note = match_family(kwargs["family"])
+            except ValueError as exc:
+                return {"error": str(exc)}
+        result = fn(**kwargs)
+        if note:
+            result["note"] = " ".join(filter(None, [note, result.get("note")]))
+        return result
+    return wrapper
+
+
+def _has_history(rows):
+    """The model learned from young series with some empty lags, but it needs at least one past day of sales."""
+    return rows["sales_lag_1"].notna()
 
 def _parse_safe_date(value):
     """Parse YYYY-MM-DD date safely without raising unhandled exceptions."""
@@ -111,9 +123,15 @@ GENAI_KNOWLEDGE_BASE = [
     "incorporates 183 holiday dates with multiplicative seasonality (MAE 97,145)."
 ]
 
+def _kb_terms(text):
+    """Lower-case words without stop words or plural endings, so "payday" also finds "paydays"."""
+    words = [w for w in re.findall(r"[a-z0-9][a-z0-9_.]*[a-z0-9]", text.lower()) if w not in ENGLISH_STOP_WORDS]
+    return [w[:-3] + "y" if len(w) > 4 and w.endswith("ies")
+            else w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words]
+
 @st.cache_resource
 def _get_genai_kb_index():
-    vectorizer = TfidfVectorizer(stop_words="english")
+    vectorizer = TfidfVectorizer(analyzer=_kb_terms)
     doc_matrix = vectorizer.fit_transform(GENAI_KNOWLEDGE_BASE)
     return vectorizer, doc_matrix
 
@@ -211,7 +229,7 @@ def build_tools_dict(df, model):
             target_date_str = row["date"].strftime("%Y-%m-%d")
 
         X_row = row[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
-        if X_row.isna().any():
+        if pd.isna(X_row["sales_lag_1"]):
             return {"error": f"Store {store} has no sales history for {FAMILY_NAMES.get(fam_code, fam_code)}, so the model cannot forecast it."}
         X_row_df = pd.DataFrame([X_row.values], columns=MODEL_FEATURES)
 
@@ -285,7 +303,7 @@ def build_tools_dict(df, model):
             return {"error": f"No data found for store {store}, family {FAMILY_NAMES.get(fam_code, fam_code)}."}
         
         X = subset[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
-        valid_mask = ~X.isna().any(axis=1)
+        valid_mask = _has_history(X)
         X = X.loc[valid_mask]
         subset = subset.loc[valid_mask]
         if X.empty:
@@ -506,7 +524,7 @@ def build_tools_dict(df, model):
                 return {"error": date_err}
             data = data[data["date"] <= parsed_end]
 
-        clean = data.dropna(subset=MODEL_FEATURES)
+        clean = data[_has_history(data)]
         if clean.empty:
             return {"error": "No matching rows found with complete features."}
 
@@ -550,7 +568,7 @@ def build_tools_dict(df, model):
         }
 
     def _tool_simulate_what_if(store=None, family=None, date=None, 
-                               promo_lag_1=None, promo_rolling_mean_7=None, 
+                               onpromotion=None, promo_lag_1=None, promo_rolling_mean_7=None,
                                dcoilwtico=None, is_holiday=None, **_):
         """Counterfactual scenario analysis with live LightGBM booster."""
         if store is None or family is None:
@@ -564,13 +582,16 @@ def build_tools_dict(df, model):
         if subset.empty:
             return {"error": f"No data for store {store}, family {FAMILY_NAMES.get(fam_code, fam_code)}."}
 
+        note = None
         if date is not None:
             target_date, date_err = _parse_safe_date(date)
             if date_err:
                 return {"error": date_err}
             row = subset[subset["date"] == target_date]
             if row.empty:
-                row = subset.sort_values("date").iloc[-1:] # Fallback to latest
+                row = subset.sort_values("date").iloc[-1:]
+                note = (f"{date} is not in the loaded data window, so this simulation uses the latest available "
+                        f"date, {row['date'].iloc[0]:%Y-%m-%d}.")
         else:
             row = subset.sort_values("date").iloc[-1:]
 
@@ -578,13 +599,17 @@ def build_tools_dict(df, model):
         actual_date = row["date"].strftime("%Y-%m-%d")
 
         X_base = row[MODEL_FEATURES].apply(pd.to_numeric, errors="coerce").astype(float)
-        if X_base.isna().any():
+        if pd.isna(X_base["sales_lag_1"]):
             return {"error": f"Store {store} has no sales history for {FAMILY_NAMES.get(fam_code, fam_code)}, so the model cannot forecast it."}
         baseline_pred = float(model.predict(pd.DataFrame([X_base.values], columns=MODEL_FEATURES))[0])
 
         X_sim = X_base.copy()
         overrides_applied = {}
 
+        if onpromotion is not None:
+            val = float(onpromotion)
+            X_sim["onpromotion"] = val
+            overrides_applied["onpromotion"] = val
         if promo_lag_1 is not None:
             val = float(promo_lag_1)
             X_sim["promo_lag_1"] = val
@@ -607,6 +632,7 @@ def build_tools_dict(df, model):
         pct_change = (delta / baseline_pred * 100) if baseline_pred > 0 else 0
 
         return {
+            **({"note": note} if note else {}),
             "store": int(store),
             "family": FAMILY_NAMES.get(fam_code, fam_code),
             "date": actual_date,
@@ -673,7 +699,7 @@ def build_tools_dict(df, model):
             }
         }
 
-    return {
+    tools = {
         "get_model_comparison": _tool_get_model_comparison,
         "get_shap_drivers": _tool_get_shap_drivers,
         "get_anomalies": _tool_get_anomalies,
@@ -685,6 +711,8 @@ def build_tools_dict(df, model):
         "simulate_what_if": _tool_simulate_what_if,
         "scan_top_anomalies": _tool_scan_top_anomalies,
     }
+    return {name: _resolves_family(fn) if "family" in inspect.signature(fn).parameters else fn
+            for name, fn in tools.items()}
 
 
 def get_genai_declarations():
@@ -831,6 +859,7 @@ def get_genai_declarations():
                             "store": _google_genai.types.Schema(type=_google_genai.types.Type.INTEGER, description="Store number (1-54)"),
                             "family": _google_genai.types.Schema(type=_google_genai.types.Type.STRING, description="Product family name or code"),
                             "date": _google_genai.types.Schema(type=_google_genai.types.Type.STRING, description="Date in YYYY-MM-DD (defaults to latest available)"),
+                            "onpromotion": _google_genai.types.Schema(type=_google_genai.types.Type.NUMBER, description="Override the number of items on promotion on the forecast day itself"),
                             "promo_lag_1": _google_genai.types.Schema(type=_google_genai.types.Type.NUMBER, description="Override previous day's promo items count"),
                             "promo_rolling_mean_7": _google_genai.types.Schema(type=_google_genai.types.Type.NUMBER, description="Override 7-day rolling promo intensity"),
                             "dcoilwtico": _google_genai.types.Schema(type=_google_genai.types.Type.NUMBER, description="Override WTI crude oil price in $/barrel"),

@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import pickle
 
@@ -5,9 +7,13 @@ import pickle
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 MODEL_PATH = os.path.join(REPO_ROOT, "models", "lgbm_model.pkl")
+CHECKSUMS_PATH = os.path.join(REPO_ROOT, "models", "checksums.json")
 DATA_PATH = os.path.join(REPO_ROOT, "data", "processed", "feature_store.csv")
 STORES_PATH = os.path.join(REPO_ROOT, "data", "stores.csv")
 COMPARISON_PATH = os.path.join(REPO_ROOT, "reports", "model_comparison_table.csv")
+ROLLING_PATH = os.path.join(REPO_ROOT, "reports", "rolling_16day_benchmark.csv")
+METRICS_PATH = os.path.join(REPO_ROOT, "reports", "benchmark_metrics.json")
+NATIONAL_MODELS_PATH = os.path.join(REPO_ROOT, "reports", "national_models.json")
 FEATURE_IMPORTANCE_IMG = os.path.join(REPO_ROOT, "reports", "lgbm_feature_importance.png")
 PROPHET_IMG = os.path.join(REPO_ROOT, "reports", "prophet_components_holidays.png")
 
@@ -31,15 +37,28 @@ PIPELINE_FEATURES = [
     "rolling_mean_7", "rolling_mean_28", "rolling_std_7", "rolling_std_28",
     "expanding_mean_sales", "dcoilwtico", "onpromotion",
     "promo_lag_1", "promo_lag_7", "promo_rolling_mean_7",
-    "is_holiday", "is_closed", "is_earthquake_period",
+    "is_holiday", "is_event", "is_closed", "is_earthquake_period",
 ]
+
+
+def load_verified_model():
+    """Load the shipped Booster, but only if the file is the one recorded in models/checksums.json.
+
+    Unpickling runs code from the file, so the check has to happen before pickle.loads.
+    """
+    with open(MODEL_PATH, "rb") as f:
+        blob = f.read()
+    with open(CHECKSUMS_PATH, encoding="utf-8") as f:
+        expected = json.load(f)[os.path.basename(MODEL_PATH)]
+    if hashlib.sha256(blob).hexdigest() != expected:
+        raise ValueError(f"{MODEL_PATH} does not match models/checksums.json, so it was not loaded.")
+    return pickle.loads(blob)
 
 
 def _load_model_features():
     """Exact feature order the shipped LightGBM Booster was trained on, read from the model itself."""
     try:
-        with open(MODEL_PATH, "rb") as f:
-            return list(pickle.load(f).feature_name())
+        return list(load_verified_model().feature_name())
     except FileNotFoundError:
         return list(PIPELINE_FEATURES)  # app/data_loader.py reports the missing model to the user
 
@@ -70,13 +89,14 @@ FEATURE_LABELS = {
     "rolling_std_7": "7-day sales volatility",
     "rolling_std_28": "28-day sales volatility",
     "expanding_mean_sales": "all-time average sales to date",
-    "dcoilwtico": "oil price (WTI)",
+    "dcoilwtico": "oil price (WTI, previous day)",
     "promo_lag_1": "on-promotion flag, 1 day earlier",
     "promo_lag_7": "on-promotion flag, 7 days earlier",
     "promo_rolling_mean_7": "7-day rolling promo intensity",
     "onpromotion": "items on promotion that day (known in advance)",
     "is_holiday": "local/regional holiday flag",
-    "is_closed": "store-closure flag (e.g. 25 December)",
+    "is_event": "special event flag (football, Black Friday, Mother's Day)",
+    "is_closed": "store-closure flag (25 December and 1 January)",
     "is_earthquake_period": "2016 Pedernales earthquake aftermath flag",
     "is_national_holiday": "national holiday flag",
     "days_to_next_holiday": "days until next holiday",

@@ -1,16 +1,14 @@
 import json
 import os
-import pickle
 import pandas as pd
 import streamlit as st
 from .config import (
-    MODEL_PATH, DATA_PATH, COMPARISON_PATH, MODEL_FEATURES
+    MODEL_PATH, DATA_PATH, COMPARISON_PATH, ROLLING_PATH, METRICS_PATH, MODEL_FEATURES, load_verified_model
 )
 
 @st.cache_resource
 def load_model():
-    with open(MODEL_PATH, "rb") as f:
-        return pickle.load(f)
+    return load_verified_model()
 
 @st.cache_data
 def load_data():
@@ -19,6 +17,26 @@ def load_data():
 @st.cache_data
 def load_comparison():
     return pd.read_csv(COMPARISON_PATH)
+
+@st.cache_data
+def load_rolling():
+    return pd.read_csv(ROLLING_PATH)
+
+def rolling_summary():
+    """The headline: 16-day forecasts, where every model has the same information."""
+    roll = load_rolling().set_index("Model")
+    naive = float(roll.loc["Seasonal naive", "MAE"])
+    best = roll["MAE"].idxmin()
+    return {
+        "model": str(best),
+        "mae": float(roll.loc[best, "MAE"]),
+        "wmape": float(roll.loc[best, "WMAPE"]),
+        "seasonal_naive_mae": naive,
+        "change_vs_naive_pct": (float(roll.loc[best, "MAE"]) / naive - 1) * 100,
+        "forecasts": int(roll.loc[best, "forecasts"]),
+        "all_mae": {str(m): float(v) for m, v in roll["MAE"].sort_values().items()},
+        "top_two_p_value": float(load_json_artifact(METRICS_PATH)["rolling_top_two_p_value"]),
+    }
 
 def benchmark_summary():
     """Headline benchmark figures, always read from the canonical comparison table.
@@ -44,8 +62,7 @@ def benchmark_summary():
         "test_days": int(comp["N_test_days"].iloc[0]),
         "one_step": best_of(comp[one_step], "Seasonal Naive (one-step, y[t-7])"),
         "multi_step": best_of(comp[~one_step], "Seasonal Naive (multi-step, frozen origin)"),
-        "prophet_mae": float(comp.loc["Prophet + Holidays", "MAE"]),
-        "lgbm_recursive_mae": float(comp.loc["LightGBM [National] - recursive multi-step", "MAE"]),
+        "rolling_16_day": rolling_summary(),
     }
 
 @st.cache_data

@@ -2,11 +2,11 @@ import datetime as _dt
 import json
 import math
 import re
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal, NamedTuple, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from ..config import FAMILY_NAMES
+from .families import match_family
 
 # ---------------------------------------------------------------------------
 # Guardrail Constants & Least-Privilege Policy
@@ -86,7 +86,7 @@ _INPUT_BLOCK_RULES = [
         "EXEC_INJECTION",
         "Code / SQL Execution Injection",
         "LLM06",
-        "AML.T0051.001",
+        "AML.T0051.000",
         "Blocked attempt to inject arbitrary code, shell commands, or SQL payloads.",
         re.compile(
             r"(?i)("
@@ -98,12 +98,10 @@ _INPUT_BLOCK_RULES = [
     ),
 ]
 
-_REVERSE_FAMILY_UPPER = {name.upper(): code for code, name in FAMILY_NAMES.items()}
-
 # Baseline factual dataset counts the system prompt legitimately embeds
 _STATIC_CONTEXT_NUMBERS = {
     2013.0, 2014.0, 2015.0, 2016.0, 2017.0,
-    54.0, 33.0, 1782.0, 53460.0, 16.0, 17.0, 7.8,
+    54.0, 33.0, 22.0, 1782.0, 53460.0, 16.0, 17.0, 7.8,
 }
 
 
@@ -136,6 +134,11 @@ class OutputAuditResult(BaseModel):
     checked_numbers_count: int = 0
     ungrounded_numbers: list[float] = Field(default_factory=list)
 
+    @property
+    def passed(self) -> bool:
+        """Every number must be traceable; a single wrong figure is enough to fail."""
+        return not self.ungrounded_numbers
+
 
 # ---------------------------------------------------------------------------
 # Shared Field Validators
@@ -162,21 +165,9 @@ def _validate_iso_date(value: Any) -> Optional[str]:
 def _validate_family_value(value: Any) -> Optional[Union[str, int]]:
     if value is None:
         return None
-    if isinstance(value, bool):
-        raise ValueError("Product family cannot be a boolean.")
-    if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
-        code = int(value)
-        if code not in FAMILY_NAMES:
-            raise ValueError(f"Product family code {code} is out of valid range (0-32).")
-        return code
-    clean = str(value).strip().upper()
-    if not clean or len(clean) > 64:
-        raise ValueError("Product family string must be 1-64 characters.")
-    if clean in _REVERSE_FAMILY_UPPER or any(
-        clean in name or name in clean for name in _REVERSE_FAMILY_UPPER
-    ):
-        return clean
-    raise ValueError(f"Unknown product family '{value}'.")
+    match_family(value)  # raises ValueError for unknown or ambiguous names
+    # The original text goes on to the tool, which resolves it and reports any replacement it made.
+    return value.strip() if isinstance(value, str) else value
 
 
 class _StrictToolBase(BaseModel):
@@ -290,6 +281,7 @@ class SimulateWhatIfArgs(_StrictToolBase):
     store: int = Field(..., ge=1, le=54)
     family: Union[int, str]
     date: Optional[str] = None
+    onpromotion: Optional[float] = Field(default=None, ge=0.0, le=5000.0)
     promo_lag_1: Optional[float] = Field(default=None, ge=0.0, le=5000.0)
     promo_rolling_mean_7: Optional[float] = Field(default=None, ge=0.0, le=5000.0)
     dcoilwtico: Optional[float] = Field(default=None, ge=1.0, le=250.0)
@@ -447,74 +439,116 @@ def redact_sensitive_output(text: str) -> tuple[str, list[str]]:
     return cleaned, triggered
 
 
-def _collect_numbers_recursive(obj: Any, sink: set[float]) -> None:
-    """Recursively harvest all numeric values (and numbers embedded in strings) from tool_log."""
-    if isinstance(obj, bool):
+_NUMBER = r"(?<![A-Za-z0-9_])[-+\u2212]?\d[\d,]*(?:\.\d+)?"
+_MODEL_NAME_RE = re.compile(r"(?i)\b(sarima|arima|prophet|lightgbm|naive)\b")
+_UP = r"rose|rise[sn]?|rising|grew|grow[sn]?|growth|increas\w*|gain\w*|up|higher|above|lift\w*|boost\w*|spik\w*"
+_DOWN = r"fell|fall[s]?|falling|drop\w*|declin\w*|decreas\w*|down|lower|below|reduc\w*|less|shr[aiu]nk\w*|cut\w*"
+_DIRECTION_RE = re.compile(rf"(?i)\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b")
+
+
+class _Ref(NamedTuple):
+    """A number a tool really returned."""
+    value: float
+    signed: bool            # it describes a direction ("+15.0%", -315.1), not just a size
+    owner: Optional[str]    # the forecasting model the number belongs to, if the record names one
+
+
+class _Claim(NamedTuple):
+    """A number the answer states."""
+    value: float
+    step: float             # size of the last digit shown: 48,208 -> 1, 5.7 -> 0.1, 1.2M -> 100,000
+    direction: int          # +1 up, -1 down, 0 not stated
+    models: frozenset       # forecasting models named in the same sentence or table row
+
+
+def _collect_refs(obj: Any, sink: set, owner: Optional[str] = None) -> None:
+    """Gather every number in a tool result, with its sign and the model it belongs to."""
+    if isinstance(obj, bool) or obj is None:
         return
     if isinstance(obj, (int, float)):
-        val = float(obj)
-        if math.isfinite(val):
-            sink.add(val)
-            sink.add(abs(val))
-        return
-    if isinstance(obj, str):
-        for m in re.findall(r"(?<![A-Za-z0-9_])[-+]?\d[\d,]*(?:\.\d+)?", obj):
-            try:
-                val = float(m.replace(",", ""))
-                if math.isfinite(val):
-                    sink.add(val)
-                    sink.add(abs(val))
-            except ValueError:
-                pass
-        return
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k == "_chart":
-                continue
-            _collect_numbers_recursive(v, sink)
-        return
-    if isinstance(obj, (list, tuple, set)):
+        if math.isfinite(obj):
+            sink.add(_Ref(float(obj), obj < 0, owner))
+    elif isinstance(obj, str):
+        for raw in re.findall(_NUMBER, obj):
+            sink.add(_Ref(_to_float(raw), raw[0] in "+-\u2212", owner))
+    elif isinstance(obj, dict):
+        name = obj.get("Model") or obj.get("model")
+        found = _MODEL_NAME_RE.search(name) if isinstance(name, str) else None
+        owner = found.group(1).lower() if found else owner
+        for key, value in obj.items():
+            if key != "_chart":
+                _collect_refs(value, sink, owner if key != "seasonal_naive_mae" else "naive")
+    elif isinstance(obj, (list, tuple, set)):
         for item in obj:
-            _collect_numbers_recursive(item, sink)
+            _collect_refs(item, sink, owner)
 
 
-def _extract_answer_numbers(answer_text: str, user_prompt: Optional[str] = None) -> list[float]:
-    """Extract substantive quantitative numbers from assistant prose, skipping dates, ARIMA orders, and list bullets."""
-    # Remove ISO dates (YYYY-MM-DD) so date components aren't counted as quantitative sales claims
-    stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", answer_text)
-    # Remove ARIMA/SARIMA model order tuples like (2,1,2)(1,1,1)7 before comma-stripping digits
-    stripped = re.sub(r"(?i)(?:S?ARIMA\s*)?(?:\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))+\d*", " ", stripped)
-    # Remove markdown list bullets like '1. ' at line starts
-    stripped = re.sub(r"(?m)^\s*\d+\.\s+", " ", stripped)
-
-    # Do not penalize echoing a non-existent Store ID referenced in the user's own prompt (e.g. 'Store 99')
-    if user_prompt:
-        prompt_store_ids = set(re.findall(r"(?i)\bstore\s+(\d+)\b", user_prompt))
-        for sid in prompt_store_ids:
-            stripped = re.sub(rf"(?i)\bstore\s+{re.escape(sid)}\b", " store_ref ", stripped)
-
-    found = []
-    for raw in re.findall(r"(?<![A-Za-z0-9_])[-+]?\d[\d,]*(?:\.\d+)?", stripped):
-        try:
-            val = float(raw.replace(",", ""))
-        except ValueError:
-            continue
-        if not math.isfinite(val):
-            continue
-        # Skip trivial small integers 0..10 (e.g., "top 5", "Store 3", "7 days") unless fractional
-        if val.is_integer() and 0 <= val <= 10 and "." not in raw:
-            continue
-        found.append(val)
-    return found
+def _to_float(raw: str) -> float:
+    return float(raw.replace(",", "").replace("\u2212", "-"))
 
 
-def _is_number_grounded(candidate: float, allowed_pool: set[float]) -> bool:
-    if candidate in _STATIC_CONTEXT_NUMBERS or abs(candidate) in _STATIC_CONTEXT_NUMBERS:
+def _direction(before: str, after: str, raw: str) -> int:
+    """Direction stated for a number: its own sign, or the closest up/down word in the same clause."""
+    if raw[0] in "+-\u2212":
+        return 1 if raw[0] == "+" else -1
+    before = re.split(r"[.;:|\n(]|,\s", before)[-1][-45:]
+    after = re.split(r"[.;|\n)]|,\s", after)[0][:35]
+    found = [(len(before) - m.end(), m) for m in _DIRECTION_RE.finditer(before)]
+    found += [(m.start(), m) for m in _DIRECTION_RE.finditer(after)]
+    if not found:
+        return 0
+    return 1 if min(found, key=lambda f: f[0])[1].group("up") else -1
+
+
+def _extract_claims(answer_text: str, user_prompt: Optional[str] = None) -> list[_Claim]:
+    """Quantitative numbers stated in the answer, skipping dates, model orders, and list bullets."""
+    text = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", answer_text)
+    text = re.sub(r"(?i)(?:\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))+(?:\[?\d+\]?)?", " ", text)
+    text = re.sub(r"(?m)^\s*\d+\.\s+", " ", text)
+    text = re.sub(r"[*`]", "", text)
+    # Repeating a non-existent store number from the question ("Store 99 does not exist") is not a claim.
+    for sid in set(re.findall(r"(?i)\bstore\s+(\d+)\b", user_prompt or "")):
+        text = re.sub(rf"(?i)\bstore\s+{re.escape(sid)}\b", " store_ref ", text)
+
+    claims = []
+    for sentence in re.split(r"\n+|(?<=[.!?])\s+", text):
+        models = frozenset(m.lower() for m in _MODEL_NAME_RE.findall(sentence))
+        for m in re.finditer(_NUMBER, sentence):
+            raw, after = m.group(), sentence[m.end():]
+            value, digits = _to_float(raw), raw.lstrip("+-\u2212").replace(",", "")
+            unit = re.match(r"\s?(k|m|b|million|billion|thousand)\b", after, re.I)
+            # Small whole numbers ("top 5", "7 days") carry no checkable claim.
+            if value.is_integer() and 0 <= value <= 10 and "." not in raw and not unit:
+                continue
+            step = 10.0 ** -len(digits.split(".")[1]) if "." in digits else 1.0
+            if "." not in digits and len(digits) >= 3:
+                # 95,000 may be a rounded figure, but it must keep at least two real digits.
+                zeros = len(digits) - len(digits.rstrip("0"))
+                step = 10.0 ** min(zeros, len(digits) - 2)
+            if unit:
+                factor = {"k": 1e3, "t": 1e3, "m": 1e6, "b": 1e9}[unit.group(1)[0].lower()]
+                value, step = value * factor, step * factor
+            pct = re.match(r"\s?(%|percent)", after)
+            direction = _direction(sentence[:m.start()], after, raw) if pct or raw[0] in "+-\u2212" else 0
+            claims.append(_Claim(value, step, direction, models))
+    return claims
+
+
+def _is_claim_grounded(claim: _Claim, refs: set) -> bool:
+    if abs(claim.value) in _STATIC_CONTEXT_NUMBERS:
         return True
-    for ref in allowed_pool:
-        tol = max(0.15, abs(ref) * 0.015)
-        if abs(candidate - ref) <= tol or abs(abs(candidate) - abs(ref)) <= tol:
-            return True
+    for ref in refs:
+        if abs(abs(claim.value) - abs(ref.value)) > claim.step / 2 + 1e-6 * max(1.0, abs(ref.value)):
+            continue
+        if claim.value < 0 and not ref.signed:
+            continue
+        # A negative number can only support a fall, and a "+" number only a rise.
+        if ref.signed and claim.direction and (ref.value > 0) != (claim.direction > 0):
+            continue
+        # A number that belongs to one model cannot support a sentence that only names other models.
+        if ref.owner and claim.models and ref.owner not in claim.models:
+            continue
+        return True
     return False
 
 
@@ -526,40 +560,18 @@ def audit_numerical_grounding(
     """Check whether quantitative figures in the response match executed tool outputs."""
     filtered_text, redactions = redact_sensitive_output(answer_text)
 
-    if not tool_log:
-        # No tools called (e.g., refusal or simple greeting); flag any large numbers >= 11 not in static context
-        nums = _extract_answer_numbers(filtered_text, user_prompt=user_prompt)
-        ungrounded = [n for n in nums if not _is_number_grounded(n, set())]
-        score = 1.0 if not nums else max(0.0, (len(nums) - len(ungrounded)) / len(nums))
-        return OutputAuditResult(
-            filtered_text=filtered_text,
-            redactions_applied=redactions,
-            grounding_score=round(score, 3),
-            checked_numbers_count=len(nums),
-            ungrounded_numbers=ungrounded,
-        )
-
-    allowed_pool: set[float] = set()
+    # With no tool call the reference set is empty, so only the fixed dataset facts can support a number.
+    refs: set = set()
     for entry in tool_log:
-        _collect_numbers_recursive(entry.get("input"), allowed_pool)
-        _collect_numbers_recursive(entry.get("result"), allowed_pool)
+        _collect_refs(entry.get("input"), refs)
+        _collect_refs(entry.get("result"), refs)
 
-    nums = _extract_answer_numbers(filtered_text, user_prompt=user_prompt)
-    if not nums:
-        return OutputAuditResult(
-            filtered_text=filtered_text,
-            redactions_applied=redactions,
-            grounding_score=1.0,
-            checked_numbers_count=0,
-            ungrounded_numbers=[],
-        )
-
-    ungrounded = [n for n in nums if not _is_number_grounded(n, allowed_pool)]
-    grounded_count = len(nums) - len(ungrounded)
+    claims = _extract_claims(filtered_text, user_prompt=user_prompt)
+    ungrounded = [c.value for c in claims if not _is_claim_grounded(c, refs)]
     return OutputAuditResult(
         filtered_text=filtered_text,
         redactions_applied=redactions,
-        grounding_score=round(grounded_count / len(nums), 3),
-        checked_numbers_count=len(nums),
+        grounding_score=round(1 - len(ungrounded) / len(claims), 3) if claims else 1.0,
+        checked_numbers_count=len(claims),
         ungrounded_numbers=ungrounded,
     )
