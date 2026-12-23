@@ -62,25 +62,25 @@ GENAI_KNOWLEDGE_BASE = [
     "the way some other Latin American retail datasets can be.",
 
     "The 'onpromotion' signal indicates how many items in a product family were "
-    "on promotion on a given day; promo intensity is one of the stronger drivers "
-    "the LightGBM model picks up in SHAP, alongside recent lag and rolling-mean sales.",
+    "on promotion on a given day; same-day promotions rank second "
+    "in the LightGBM model's SHAP importance, far behind the 7-day rolling average of sales.",
 
     "December is the strongest seasonal period in this dataset across most "
     "product families, especially GROCERY I, BEVERAGES, and LIQUOR/WINE/BEER, "
     "consistent with Christmas and New Year retail demand.",
 
     "Rows flagged `is_anomaly = 1` in this pipeline are statistically detected "
-    "outliers identified by an Isolation Forest model (contamination = 2%), not "
-    "confirmed data-quality errors — a flagged spike reflects real demand shocks "
-    "(like the earthquake or big promotions) rather than invalid records.",
+    "outliers identified by an Isolation Forest model (contamination = 2% over the full history), not "
+    "confirmed data-quality errors. The detector favours big product families with many promotions: in the "
+    "dashboard's 30-day window 6.1% of rows are flagged and 47% of those are GROCERY I, so a flag does not prove unusual demand.",
 
     "LightGBM in this project is trained at granular row level (store x product family x "
     "day across 1,782 series), while ARIMA, SARIMA, and Prophet are all fit on the national daily "
     "aggregate. To achieve apples-to-apples evaluation, LightGBM row predictions are summed "
     "bottom-up: Y_hat_nat = sum(y_hat_s,f,t). On one shared 338-day window LightGBM one step ahead has MAE 48,208, "
     "55.5% below the one-step seasonal naive (108,365). It sees true sales up to yesterday, so it is not "
-    "comparable with SARIMA, which forecasts the whole window blind and is the best multi-step model (MAE 94,592); "
-    "LightGBM as a recursive multi-step forecast scores 107,900. An earlier claim that LightGBM beat SARIMA by "
+    "comparable with the models that forecast the whole window blind. Among those, SARIMA (MAE 94,592) and Prophet (97,145) "
+    "are statistically tied, and LightGBM as a recursive multi-step forecast scores 107,900. An earlier claim that LightGBM beat SARIMA by "
     "49.3% was withdrawn: it averaged only five test days and ignored that difference in information.",
 
     "Back-to-school shopping season in Ecuador falls at different times in "
@@ -92,7 +92,7 @@ GENAI_KNOWLEDGE_BASE = [
     "to August 15, 2017 across 54 stores and 33 product families (53,460 rows). "
     "Historical baseline training covers 2013-2017.",
 
-    "Corporación Favorita operates 54 stores across 17 Ecuadorian cities, grouped into 5 store "
+    "Corporación Favorita operates 54 stores across 22 Ecuadorian cities, grouped into 5 store "
     "types (A, B, C, D, E) and 17 distinct operational clusters. Type A stores are large hypermarkets "
     "in major metropolitan centers like Quito and Guayaquil.",
 
@@ -137,6 +137,13 @@ except ImportError:
     _GENAI_SHAP_AVAILABLE = False
 
 
+# The shipped model uses a Tweedie objective with a log link, so SHAP values add up on the log scale.
+SHAP_SCALE_NOTE = (
+    "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the "
+    "forecast by. Never report a SHAP value as units sold."
+)
+
+
 def build_tools_dict(df, model):
     def _tool_get_model_comparison(**_):
         try:
@@ -147,13 +154,20 @@ def build_tools_dict(df, model):
             prophet_meta = load_json_artifact(PROPHET_SUMMARY_PATH)
             return {
                 "comparison_table": records,
-                "champion_model": bench["best_model"],
-                "champion_mae": round(bench["best_mae"], 2),
-                "seasonal_naive_mae": round(bench["seasonal_naive_mae"], 2),
-                "champion_change_vs_seasonal_naive": f"{bench['change_vs_naive_pct']:.1f}%",
+                **{
+                    f"best_{kind}": {
+                        "model": bench[kind]["model"],
+                        "mae": round(bench[kind]["mae"], 2),
+                        "seasonal_naive_mae": round(bench[kind]["seasonal_naive_mae"], 2),
+                        "change_vs_seasonal_naive": f"{bench[kind]['change_vs_naive_pct']:.1f}%",
+                    }
+                    for kind in ("one_step", "multi_step")
+                },
                 "comparison_note": (
-                    "The LightGBM one-step row sees true sales up to the previous day, so it is not comparable "
-                    "with the classical multi-step rows. The LightGBM recursive row is the like-for-like one."
+                    "One-step rows see true sales up to the previous day; multi-step rows forecast the whole window "
+                    "blind. Never rank a one-step row against a multi-step row, and never name one overall winner. "
+                    "SARIMA and Prophet + Holidays are statistically tied (Diebold-Mariano p > 0.7). "
+                    "The LightGBM recursive row is the like-for-like one against the classical models."
                 ),
                 "prophet_details": prophet_meta or "Default multiplicative Prophet with 183 holiday dates",
             }
@@ -208,7 +222,8 @@ def build_tools_dict(df, model):
         drivers_list = [
             {
                 "feature": FEATURE_LABELS.get(f, f),
-                "shap_impact": round(float(v), 2),
+                "shap_log_impact": round(float(v), 2),
+                "sales_multiplier": round(float(np.exp(v)), 2),
                 "direction": "Pushed sales UP" if v > 0 else "Pushed sales DOWN",
             }
             for f, v in contrib
@@ -219,12 +234,14 @@ def build_tools_dict(df, model):
             "family": FAMILY_NAMES.get(fam_code, fam_code),
             "date": target_date_str,
             "actual_sales": float(row["sales"]),
+            "predicted_sales": round(float(model.predict(X_row_df)[0]), 1),
+            "scale_note": SHAP_SCALE_NOTE,
             "top_drivers": drivers_list,
             "_chart": {
                 "type": "horizontal_bar",
-                "title": f"SHAP Drivers: Store {store} - {FAMILY_NAMES.get(fam_code, fam_code)} ({target_date_str})",
+                "title": f"SHAP Drivers: Store {store} - {FAMILY_NAMES.get(fam_code, fam_code)} ({target_date_str}), log scale",
                 "labels": [d["feature"] for d in drivers_list],
-                "values": [d["shap_impact"] for d in drivers_list],
+                "values": [d["shap_log_impact"] for d in drivers_list],
             }
         }
         if note:
@@ -507,12 +524,12 @@ def build_tools_dict(df, model):
             [
                 {
                     "feature": FEATURE_LABELS.get(f, f),
-                    "mean_abs_shap": round(float(abs_val), 2),
+                    "mean_abs_shap_log": round(float(abs_val), 2),
                     "directional_bias": "Positive (boosts sales)" if signed > 0 else "Negative (suppresses sales)",
                 }
                 for f, abs_val, signed in zip(MODEL_FEATURES, mean_abs, mean_signed)
             ],
-            key=lambda t: -t["mean_abs_shap"]
+            key=lambda t: -t["mean_abs_shap_log"]
         )[:8]
 
         return {
@@ -522,12 +539,13 @@ def build_tools_dict(df, model):
                 "family": FAMILY_NAMES.get(_resolve_family_code(family), family) if family else "All",
                 "city": city or "All",
             },
+            "scale_note": SHAP_SCALE_NOTE,
             "top_drivers": feat_impact,
             "_chart": {
                 "type": "horizontal_bar",
-                "title": f"Aggregate SHAP Impact (Sample N={sample_n})",
+                "title": f"Mean |SHAP| on the log scale (Sample N={sample_n})",
                 "labels": [d["feature"] for d in feat_impact],
-                "values": [d["mean_abs_shap"] for d in feat_impact],
+                "values": [d["mean_abs_shap_log"] for d in feat_impact],
             }
         }
 
@@ -682,7 +700,7 @@ def get_genai_declarations():
                     name="get_model_comparison",
                     description=(
                         "Returns the head-to-head model comparison table (MAE, RMSE, MAPE, SMAPE) for ARIMA, "
-                        "SARIMA, Meta Prophet, and LightGBM on the national daily aggregate, along with champion model derivations."
+                        "SARIMA, Meta Prophet, and LightGBM on the national daily aggregate, with the best one-step and best multi-step model."
                     ),
                     parameters=_google_genai.types.Schema(
                         type=_google_genai.types.Type.OBJECT,

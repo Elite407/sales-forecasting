@@ -80,7 +80,7 @@ def main():
     # ---------------------------------------------------------
     with st.sidebar:
         st.markdown("## 🛒 Favorita AI")
-        st.caption("Enterprise Demand Forecasting & Causal Intelligence")
+        st.caption("Demand Forecasting & Explainable AI")
         
         _existing_key = _get_gemini_api_key()
         _key_ok, _key_msg = _validate_gemini_key(_existing_key) if _existing_key else (False, "")
@@ -118,7 +118,7 @@ def main():
         with st.container(border=True):
             st.markdown("##### 📊 Dataset Metadata")
             st.markdown("- **Scope**: Corporación Favorita (Kaggle)")
-            st.markdown("- **Timeline**: Jan 1, 2013 – Aug 31, 2017")
+            st.markdown("- **Timeline**: Jan 1, 2013 – Aug 15, 2017")
             st.markdown("- **Granularity**: Daily Store × Family Sales")
             st.markdown("- **Exogenous Signals**: WTI Oil, Earthquakes, Quincena Paydays, National Holidays")
 
@@ -127,8 +127,8 @@ def main():
         # Project Resources & Links
         st.markdown("##### 📚 Project Resources")
         st.markdown("- [GitHub Repository](https://github.com/Elite407/sales-forecasting)")
-        st.markdown("- [Model Architecture Document](#)")
-        st.markdown("- [Notebook Suite (01–08)](#)")
+        st.markdown("- [Model Card](https://github.com/Elite407/sales-forecasting/blob/main/MODEL_CARD.md)")
+        st.markdown("- [Notebook Suite (01–08)](https://github.com/Elite407/sales-forecasting/tree/main/notebooks)")
 
     # ---------------------------------------------------------
     # Load Data and Model
@@ -161,7 +161,7 @@ def main():
             st.metric(
                 "Active Stores",
                 "54",
-                help="Supermarket locations in 17 Ecuadorian cities across 5 store types"
+                help="Supermarket locations in 22 Ecuadorian cities across 5 store types"
             )
     with kpi3:
         with st.container(border=True):
@@ -173,13 +173,15 @@ def main():
     with kpi4:
         with st.container(border=True):
             st.metric(
-                "Best National MAE",
-                f"{bench['best_mae']:,.0f}",
-                delta=f"{bench['change_vs_naive_pct']:.1f}% vs seasonal naive",
+                "One-Day-Ahead MAE",
+                f"{bench['one_step']['mae']:,.0f}",
+                delta=f"{bench['one_step']['change_vs_naive_pct']:.1f}% vs seasonal naive",
                 delta_color="inverse",
                 help=(
-                    f"{bench['best_model']} over {bench['test_days']} national test days "
-                    f"(seasonal naive: {bench['seasonal_naive_mae']:,.0f})"
+                    f"LightGBM over {bench['test_days']} national test days, seeing true sales up to the previous day "
+                    f"(seasonal naive: {bench['one_step']['seasonal_naive_mae']:,.0f}). "
+                    f"Forecasting the whole window blind, the lowest MAE is {bench['multi_step']['mae']:,.0f}, "
+                    f"from {bench['multi_step']['model']}."
                 )
             )
 

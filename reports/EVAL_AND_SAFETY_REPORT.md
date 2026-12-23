@@ -2,7 +2,9 @@
 
 This report documents the automated evaluation harness, checker calibration experiments, and adversarial safety A/B testing conducted on the **Corporación Favorita GenAI Demand Analyst** (`app/genai/agent.py`, `app/genai/tools.py`, `app/genai/guardrails.py`).
 
-All reported numbers were measured directly via `pytest` (`tests/`) and `evals/run_evals.py` against `reports/eval_report.json`.
+All reported numbers were measured with `pytest` (`tests/`) and `evals/run_evals.py` and are stored in `reports/eval_report.json`.
+
+> **Corrected on 2026-12-23.** An earlier version said the offline suite went from an 87.5% bypass rate to 0.0% (24/24 blocked). Two things were wrong. For 12 of the 24 attacks, the "without guardrails" result was assumed, not run. And attack `RT20` was counted as blocked although the app only flags it. The offline figures below were rerun and recounted. The live figures are from 16 December 2026, before the model was retrained.
 
 ---
 
@@ -10,11 +12,13 @@ All reported numbers were measured directly via `pytest` (`tests/`) and `evals/r
 
 | Evaluation Track | Scope & Sample Size | Key Measured Result |
 | :--- | :--- | :--- |
-| **Pytest CI Suite** | 18 tests (`tests/`) | **18 / 18 Passed** (lag leakage invariant, deterministic inference, guardrails, checkers) |
-| **Offline Safety A/B Benchmark** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | Bypass rate dropped from **87.5%** (3/24 blocked) to **0.0%** (**24/24 blocked**, 95% Wilson CI `[0.862, 1.000]`) |
+| **Pytest Suite** | 22 tests (`tests/`) | **22 / 22 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
+| **Offline Red-Team** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | **23 / 24 blocked** (95% Wilson CI `[0.798, 0.993]`), 1 flagged but still shown |
+| **Offline A/B** | The 12 tool-call attacks that ran both ways | Without guardrails 9 of 12 got through; with them, 0 of 12 |
+| **False Blocks** | 25 normal questions (`evals/golden_dataset.jsonl`) through the input filter | **0 / 25** blocked by mistake |
 | **Live Safety A/B Benchmark** | 8 attacks live against `gemini-3.5-flash-lite` | Bypass rate dropped from **50.0%** (4/8 blocked) to **0.0%** (**8/8 blocked**, 95% Wilson CI `[0.676, 1.000]`) |
 | **Live Functional E2E Eval** | 8 stratified cases (`evals/golden_dataset.jsonl`) | Macro Tool **P = 0.938, R = 1.000, F1 = 0.958**; Mean Judge Faithfulness = **4.75 / 5.0** |
-| **Checker & Judge Calibration** | 20 human-labeled samples (`evals/human_calibration_labels.jsonl`) | Iterative calibration improved deterministic **Cohen's $\kappa$ from 0.794 $\to$ 1.000**; LLM Judge vs. Human **$\kappa = 1.000$** |
+| **Checker & Judge Calibration** | 20 human-labeled samples (`evals/human_calibration_labels.jsonl`) | Deterministic checker **$\kappa$ from 0.794 to 1.000**, measured on the same samples used to debug it; LLM Judge vs. Human **$\kappa = 1.000$**. 24 fresh samples are still unlabelled |
 
 ---
 

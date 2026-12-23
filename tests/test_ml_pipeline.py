@@ -73,10 +73,30 @@ def test_all_ten_tools_registered_and_callable(dataset, lgbm_model):
 
 def test_model_comparison_tool_matches_benchmark_table(dataset, lgbm_model):
     comp = load_comparison()
-    best = comp.loc[comp["MAE"].idxmin()]
     out = build_tools_dict(dataset, lgbm_model)["get_model_comparison"]()
-    assert out["champion_model"] == best["Model"]
-    assert np.isclose(out["champion_mae"], best["MAE"], atol=0.01)
+    one_step = comp["Model"].str.contains("one-step")
+    for key, rows in (("best_one_step", comp[one_step]), ("best_multi_step", comp[~one_step])):
+        best = rows.loc[rows["MAE"].idxmin()]
+        assert out[key]["model"] == best["Model"]
+        assert np.isclose(out[key]["mae"], best["MAE"], atol=0.01)
+
+
+def test_shap_values_are_reported_on_the_models_scale(dataset, lgbm_model):
+    """The Tweedie model adds SHAP values on the log scale; showing them as units gave forecasts of 8 instead of 4,005."""
+    import shap
+
+    row = dataset.dropna(subset=MODEL_FEATURES)
+    row = row[(row["store_nbr"] == 3) & (row["date"] == "2017-08-01")].nlargest(1, "sales")
+    X = row[MODEL_FEATURES].astype(float)
+    predicted = float(lgbm_model.predict(X)[0])
+    explainer = shap.TreeExplainer(lgbm_model)
+    base = float(np.ravel(explainer.expected_value)[0])
+    assert np.isclose(np.exp(base + explainer.shap_values(X)[0].sum()), predicted, rtol=1e-3)
+    out = build_tools_dict(dataset, lgbm_model)["get_shap_drivers"](
+        store=3, family=int(row["family"].iloc[0]), date="2017-08-01")
+    assert np.isclose(out["predicted_sales"], predicted, atol=0.06)
+    assert all(np.isclose(d["sales_multiplier"], np.exp(d["shap_log_impact"]), rtol=0.02, atol=0.02)
+               for d in out["top_drivers"])
 
 
 def test_dashboard_renders_without_errors():

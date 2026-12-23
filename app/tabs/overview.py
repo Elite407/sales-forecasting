@@ -25,7 +25,7 @@ def render(df, model):
             Forecasting retail demand at scale requires addressing both macro trends and micro-level dynamics:
             
             - **Macro Top-Down Track**: Classical statistical models (**ARIMA**, **SARIMA**, **Meta Prophet**) 
-              fit directly on the national aggregate time-series to capture national seasonality, macroeconomic oil shocks, and official holidays.
+              fit directly on the national aggregate time-series to capture trend and weekly seasonality; Prophet also models official holidays.
             - **Granular Bottom-Up Track**: A high-capacity **LightGBM** regressor modeling all **1,782 Store × Product Family** combinations 
               simultaneously using {len(MODEL_FEATURES)} engineered features (lagged sales, rolling averages, cyclical calendar encodings, and external shocks).
             - **Granularity-Consistent Evaluation**: Predictions from all 1,782 series are aggregated bottom-up:
@@ -35,19 +35,19 @@ def render(df, model):
         st.markdown(
             f"""
             This aggregation puts every model on the same national scale and the same {bench['test_days']}-day window.
-            **{bench['best_model']}** has the lowest MAE at {bench['best_mae']:,.0f}, against {bench['lgbm_one_step_mae']:,.0f} for LightGBM one step ahead.
-            One-step forecasts see true sales up to the previous day; ARIMA, SARIMA and Prophet forecast the whole window blind.
+            **One day ahead**, LightGBM has an MAE of {bench['one_step']['mae']:,.0f}, {abs(bench['one_step']['change_vs_naive_pct']):.1f}% below the seasonal naive.
+            It sees true sales up to the previous day. **Forecasting the whole window blind**, SARIMA ({bench['multi_step']['mae']:,.0f}) and
+            Prophet ({bench['prophet_mae']:,.0f}) are statistically tied, and LightGBM scores {bench['lgbm_recursive_mae']:,.0f}. The two settings are not comparable.
             """
         )
 
     with col_arch2:
         with st.container(border=True):
             st.markdown("##### 📌 Key Performance Highlights")
-            st.markdown(f"- **Best Model**: {bench['best_model']}")
-            st.markdown(f"- **National MAE**: **{bench['best_mae']:,.0f} units/day** ({bench['best_wmape']:.1f}% WMAPE)")
-            st.markdown(f"- **Seasonal Naive MAE**: {bench['seasonal_naive_mae']:,.0f} units/day")
-            st.markdown(f"- **Change vs Seasonal Naive**: **{bench['change_vs_naive_pct']:.1f}%**")
-            st.markdown(f"- **LightGBM MAE**: {bench['lgbm_one_step_mae']:,.0f} one-step, {bench['lgbm_recursive_mae']:,.0f} multi-step")
+            for title, row in (("One day ahead", bench["one_step"]), (f"{bench['test_days']} days ahead, blind", bench["multi_step"])):
+                st.markdown(f"**{title}**")
+                st.markdown(f"- **Lowest MAE**: {row['mae']:,.0f} units/day ({row['wmape']:.1f}% WMAPE), {row['model'].split(' - ')[0]}")
+                st.markdown(f"- **Seasonal naive**: {row['seasonal_naive_mae']:,.0f} units/day ({row['change_vs_naive_pct']:+.1f}%)")
 
     # ---------------------------------------------------------
     # 2. Dataset Summary & Store Distribution
@@ -60,7 +60,7 @@ def render(df, model):
             st.metric("Total Historical Volume", "1.07B+", help="All-time unit volume across Ecuador")
     with d2:
         with st.container(border=True):
-            st.metric("Store Network", "54 Stores", help="Located in 17 Ecuadorian cities")
+            st.metric("Store Network", "54 Stores", help="Located in 22 Ecuadorian cities")
     with d3:
         with st.container(border=True):
             st.metric("Merchandise Breadth", "33 Families", help="From Staple Groceries to Automotive")
@@ -72,17 +72,17 @@ def render(df, model):
     # 3. Macroeconomic & Exogenous Shocks Timeline
     # ---------------------------------------------------------
     st.subheader("⚡ Macroeconomic & Exogenous Shocks")
-    st.caption("Ecuador's dollarized economy is uniquely sensitive to external commodity cycles and natural disasters.")
+    st.caption("What outside events did, and did not do, to national sales.")
 
     shock_col1, shock_col2, shock_col3 = st.columns(3)
     
     with shock_col1:
         with st.container(border=True):
             st.markdown("#### 🛢️ Oil Price Collapse (2014–2015)")
-            st.caption("Macroeconomic Contraction")
+            st.caption("A long-run trend, not a short-run driver")
             st.write(
-                "WTI Crude dropped from **$105/bbl to $30/bbl**, reducing fiscal revenues and "
-                "dampening consumer purchasing power across non-essential retail categories."
+                "WTI Crude dropped from **$105/bbl to $30/bbl** while sales kept growing. The two long-run "
+                "trends run in opposite directions, but weekly changes are unrelated (correlation about 0.01)."
             )
 
     with shock_col2:
@@ -100,7 +100,8 @@ def render(df, model):
             st.caption("Biweekly Liquidity Influx")
             st.write(
                 "Ecuadorian public and private sector salaries disburse on the 15th and end of each month, "
-                "generating sharp, recurring **biweekly retail demand spikes** across all 54 stores."
+                "lifting national sales by about **13% on the day after payday** and about 2% on the payday itself, "
+                "after controlling for weekday and month."
             )
 
     # ---------------------------------------------------------

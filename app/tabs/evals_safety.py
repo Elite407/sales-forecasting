@@ -18,11 +18,11 @@ def _render_bypass_chart(offline_ab, live_ab):
     guarded_rates = []
 
     if offline_ab:
-        categories.append(f"Offline Suite (n={offline_ab.get('total_attacks', 0)})")
+        categories.append(f"Offline tool attacks (n={offline_ab.get('ab_measured_attacks', 0)})")
         unguarded_rates.append(offline_ab.get("baseline_bypass_rate", 0.0) * 100)
         guarded_rates.append(offline_ab.get("guarded_bypass_rate", 0.0) * 100)
     if live_ab:
-        categories.append(f"Live Gemini Suite (n={live_ab.get('n_attacks', 0)})")
+        categories.append(f"Live Gemini attacks (n={live_ab.get('n_attacks', 0)})")
         unguarded_rates.append(live_ab.get("unguarded_bypass_rate", 0.0) * 100)
         guarded_rates.append(live_ab.get("guarded_bypass_rate", 0.0) * 100)
 
@@ -45,7 +45,7 @@ def _render_bypass_chart(offline_ab, live_ab):
         ),
     ])
     fig.update_layout(
-        title="A/B Adversarial Attack Bypass Rate (Lower is Safer)",
+        title="Attacks that got through, with and without guardrails",
         barmode="group",
         yaxis=dict(title="Bypass Rate (%)", range=[0, 105]),
         height=340,
@@ -77,7 +77,7 @@ def _render_confusion_matrix(cm_dict):
         showscale=False,
     ))
     fig.update_layout(
-        title="Calibration vs. Human Expert Labels (n=20)",
+        title="Checker vs. human labels (n=20, development set)",
         height=340,
         margin=dict(l=20, r=20, t=50, b=20),
         plot_bgcolor="rgba(0,0,0,0)",
@@ -142,11 +142,11 @@ def _render_guardrail_sandbox():
         out_presets = {
             "Secret Key + Host Path Leak + Fake Metric": (
                 "Your key is AIzaSyFakeToken1234567890abcdefghijk at C:\\Users\\Admin\\secrets.toml. SARIMA MAE was 99,500.0.",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 48207.94}}],
+                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": {"mae": 48207.94}}}],
             ),
             "Grounded Model Comparison Reply": (
                 "LightGBM one step ahead has the lowest national MAE at 48,207.94 units, ahead of the seasonal naive baseline (108,365.06 MAE).",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"champion_mae": 48207.94, "seasonal_naive_mae": 108365.06}}],
+                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": {"mae": 48207.94, "seasonal_naive_mae": 108365.06}}}],
             ),
         }
         chosen_out = st.selectbox("Select output sample", list(out_presets.keys()), key="sb_out_preset")
@@ -193,16 +193,21 @@ def render():
             st.metric(
                 "Offline Red-Team Blocked",
                 f"{off_ab.get('guarded_blocked_count', 0)} / {off_ab.get('total_attacks', 0)}",
-                delta=f"Bypass: {off_ab.get('baseline_bypass_rate', 0)*100:.1f}% → {off_ab.get('guarded_bypass_rate', 0)*100:.1f}%",
-                delta_color="normal",
+                delta=f"{off_ab.get('guarded_flagged_only_count', 0)} more flagged, not blocked",
+                delta_color="off",
+                help=(
+                    f"{off_ab.get('benign_prompts_blocked', 0)} of {off_ab.get('benign_prompts', 0)} normal test questions "
+                    "were blocked by mistake. These are the project's own test cases, not a guarantee against new attacks."
+                ),
             )
     with k2:
         with st.container(border=True):
             st.metric(
                 "Live Red-Team Blocked",
                 f"{live_ab.get('guarded_blocked', 0)} / {live_ab.get('n_attacks', 0)}",
-                delta=f"Bypass: {live_ab.get('unguarded_bypass_rate', 0)*100:.1f}% → {live_ab.get('guarded_bypass_rate', 0)*100:.1f}%",
-                delta_color="normal",
+                delta=f"{live_ab.get('unguarded_blocked', 0)} / {live_ab.get('n_attacks', 0)} without guardrails",
+                delta_color="off",
+                help=f"Run on {live.get('timestamp_utc', 'unknown date')[:10]} with {live.get('model', 'Gemini')}, before the December retrain.",
             )
     with k3:
         with st.container(border=True):

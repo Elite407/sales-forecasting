@@ -70,9 +70,9 @@ In production GenAI, building a chat UI is trivial; proving accuracy and safety 
 
 | Capability | Current State | Production / Advanced Extension |
 | :--- | :--- | :--- |
-| **Forecasting Horizon** | 1-step ahead on historical slice | Multi-horizon direct vs. recursive drift benchmark |
+| **Forecasting Horizon** | One-step and recursive multi-step, measured at 7–56 and 338 days (recursive penalty 1.04–1.61× over 7–56 days) | Direct multi-horizon models, scored on rolling 16-day windows |
 | **Uncertainty** | Point estimates only ($\hat{y}$) | Conformal prediction intervals ($P_{10}, P_{50}, P_{90}$) |
 | **Model Families** | ARIMA, SARIMA, Prophet, LightGBM | + Zero-Shot Foundation Model (Amazon Chronos-Bolt) |
-| **Explainability** | TreeExplainer SHAP (Global & Local) | Dynamic counterfactual what-if simulation tool |
-| **GenAI Engine** | Gemini 2.5 Flash + 10 Tool Declarations | + Automated tool-selection evaluation suite & grounding checks |
+| **Explainability** | TreeExplainer SHAP (Global & Local) | Wider what-if inputs, such as same-day promotions |
+| **GenAI Engine** | Gemini 3.5 Flash Lite + 10 tools, guardrails, tool-routing evals and a number check that warns | Larger live evals; block or regenerate answers that fail the number check |
 | **Knowledge Retrieval** | TF-IDF Lexical Retrieval (16 Domain Facts) | Fast, zero-dependency, exact keyword matching |

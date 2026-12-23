@@ -21,20 +21,31 @@ def load_comparison():
     return pd.read_csv(COMPARISON_PATH)
 
 def benchmark_summary():
-    """Headline benchmark figures, always read from the canonical comparison table."""
-    comp = load_comparison()
-    best = comp.loc[comp["MAE"].idxmin()]
-    mae = comp.set_index("Model")["MAE"]
-    naive = float(mae["Seasonal Naive (one-step, y[t-7])"])
+    """Headline benchmark figures, always read from the canonical comparison table.
+
+    One-step rows see true sales up to the previous day; multi-step rows forecast the whole window blind.
+    They answer different questions, so each group has its own best model and its own seasonal-naive baseline.
+    """
+    comp = load_comparison().set_index("Model")
+    one_step = comp.index.str.contains("one-step")
+
+    def best_of(rows, naive_label):
+        best = rows["MAE"].idxmin()
+        naive = float(comp.loc[naive_label, "MAE"])
+        return {
+            "model": str(best),
+            "mae": float(rows.loc[best, "MAE"]),
+            "wmape": float(rows.loc[best, "WMAPE"]),
+            "seasonal_naive_mae": naive,
+            "change_vs_naive_pct": (float(rows.loc[best, "MAE"]) / naive - 1) * 100,
+        }
+
     return {
-        "best_model": str(best["Model"]),
-        "best_mae": float(best["MAE"]),
-        "best_wmape": float(best["WMAPE"]),
-        "test_days": int(best["N_test_days"]),
-        "seasonal_naive_mae": naive,
-        "change_vs_naive_pct": (float(best["MAE"]) / naive - 1) * 100,
-        "lgbm_one_step_mae": float(mae["LightGBM [National] - one-step"]),
-        "lgbm_recursive_mae": float(mae["LightGBM [National] - recursive multi-step"]),
+        "test_days": int(comp["N_test_days"].iloc[0]),
+        "one_step": best_of(comp[one_step], "Seasonal Naive (one-step, y[t-7])"),
+        "multi_step": best_of(comp[~one_step], "Seasonal Naive (multi-step, frozen origin)"),
+        "prophet_mae": float(comp.loc["Prophet + Holidays", "MAE"]),
+        "lgbm_recursive_mae": float(comp.loc["LightGBM [National] - recursive multi-step", "MAE"]),
     }
 
 @st.cache_data

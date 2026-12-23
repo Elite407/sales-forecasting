@@ -5,10 +5,10 @@ import plotly.graph_objects as go
 from ..config import MODEL_FEATURES, FEATURE_LABELS, FAMILY_NAMES
 
 def render(df, model):
-    st.header("SHAP Explainability & Causal Attribution")
+    st.header("SHAP Explainability")
     st.caption(
         "Interpreting LightGBM predictions using Shapley Additive Explanations (SHAP) — "
-        "bridging global model mechanics and local anomaly attribution."
+        "how the model reaches its forecasts. SHAP describes the model, not cause and effect."
     )
 
     try:
@@ -46,7 +46,7 @@ def render(df, model):
     with col_global:
         with st.container(border=True):
             st.subheader("🌐 Global Feature Importance")
-            st.caption("Mean |SHAP value| impact on predicted daily sales across 500 sample observations.")
+            st.caption("Average size of each feature's effect on the forecast, across 500 sample rows.")
 
             mean_abs_shap = np.abs(shap_values_sample).mean(axis=0)
             importance_df = pd.DataFrame({
@@ -60,24 +60,23 @@ def render(df, model):
                 y=importance_df["label"],
                 orientation="h",
                 marker_color="#2563EB",
-                text=[f"{v:.1f}" for v in importance_df["mean_abs_shap"]],
+                text=[f"{v:.2f}" for v in importance_df["mean_abs_shap"]],
                 textposition="auto",
             ))
             fig_imp.update_layout(
                 height=480,
-                xaxis_title="Mean |SHAP value| (Units of Daily Sales)",
+                xaxis_title="Mean |SHAP value| (log scale)",
                 yaxis_title="",
                 margin=dict(l=10, r=10, t=20, b=30),
             )
             st.plotly_chart(fig_imp, use_container_width=True)
 
+            ranked = importance_df.sort_values("mean_abs_shap", ascending=False)
+            share = ranked["mean_abs_shap"] / mean_abs_shap.sum() * 100
             st.markdown(
-                """
-                **Key Global Observations:**
-                - **Lag Dominance**: `sales_lag_1` and `sales_lag_7` drive the overwhelming majority of predictive variance.
-                - **Promotions**: recent promotion features contribute when promotions are active.
-                - **Macro Factors**: Oil price changes (`dcoilwtico`) and earthquake indicators exhibit localized non-linear influences.
-                """
+                "**What drives the forecasts:** "
+                + ", ".join(f"{label} ({pct:.0f}%)" for label, pct in zip(ranked["label"][:3], share[:3]))
+                + ". Percentages are shares of the total SHAP effect."
             )
 
     # ---------------------------------------------------------
@@ -121,7 +120,9 @@ def render(df, model):
                 base_value = explainer.expected_value
                 if isinstance(base_value, (list, np.ndarray)):
                     base_value = base_value[0]
-                predicted = base_value + row_shap.sum()
+                # Tweedie uses a log link: SHAP values add up on the log scale, so exp() turns them into factors.
+                predicted = float(model.predict(row_X_df)[0])
+                baseline = float(np.exp(base_value))
 
                 # 3 Metrics
                 m1, m2, m3 = st.columns(3)
@@ -130,7 +131,7 @@ def render(df, model):
                 with m2:
                     st.metric("Model Predicted", f"{predicted:,.0f}")
                 with m3:
-                    st.metric("Expected Baseline", f"{base_value:,.0f}")
+                    st.metric("Model Baseline", f"{baseline:,.0f}", help="The forecast before any feature is taken into account.")
 
                 # Waterfall contribution chart
                 contrib_df = pd.DataFrame({
@@ -150,26 +151,25 @@ def render(df, model):
                     y=sorted_wf["label"],
                     orientation="h",
                     marker_color=colors,
-                    text=[f"{v:+.1f}" for v in sorted_wf["shap"]],
+                    text=[f"×{np.exp(v):.2f}" for v in sorted_wf["shap"]],
                     textposition="auto",
                 ))
                 fig_wf.update_layout(
                     height=280,
-                    xaxis_title="SHAP Impact (Push toward higher / lower sales)",
+                    xaxis_title="SHAP value (log scale); labels show the effect on the forecast",
                     yaxis_title="",
                     margin=dict(l=10, r=10, t=10, b=30),
                 )
                 st.plotly_chart(fig_wf, use_container_width=True)
 
-                # Causal Narrative Bullets
-                st.markdown("**Causal Drivers:**")
+                # Narrative Bullets
+                st.markdown("**Largest effects:**")
                 narrative_top = contrib_df.sort_values("abs_shap", ascending=False).head(3)
                 for _, r in narrative_top.iterrows():
-                    verb = "pushed prediction **up** by" if r["shap"] > 0 else "pulled prediction **down** by"
-                    st.markdown(f"- **{r['label']}** ({r['value']:.1f}) {verb} **{abs(r['shap']):.1f}** units.")
+                    st.markdown(f"- **{r['label']}** ({r['value']:,.1f}) multiplies the forecast by **{np.exp(r['shap']):.2f}**.")
 
                 residual = chosen_row["sales"] - predicted
                 if abs(residual) > 0.1 * max(abs(predicted), 1):
                     st.caption(
-                        f"Residual gap: {residual:+,.0f} units (unexplained variance due to unmodeled store-specific shock)."
+                        f"Residual gap: {residual:+,.0f} units that the model does not explain."
                     )

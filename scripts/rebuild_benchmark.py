@@ -414,7 +414,7 @@ def main() -> None:
           f"({shared.min().date()} .. {shared.max().date()})")
     print("=" * 100)
     print(table[["MAE", "RMSE", "MAPE", "SMAPE", "WMAPE", "MASE"]].to_string())
-    print("\nMASE < 1 beats the in-sample seasonal-naive benchmark; MASE > 1 does not.")
+    print("\nMASE < 1 beats the seasonal naive's error on the TRAINING years. To compare on the test window, use the MAE column.")
     print("\n--- Error vs forecast horizon ---")
     print(horizon_df.to_string(index=False))
     print("\nWrote reports/model_comparison_table.csv, reports/horizon_benchmark.csv "

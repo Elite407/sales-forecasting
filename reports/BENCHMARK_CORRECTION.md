@@ -4,6 +4,18 @@
 > benchmark. The withdrawal of the 43,947 headline still stands. The retrain also removed two flaws:
 > LightGBM's training rows overlapped the test window in the updated notebook, and early stopping
 > used the test set. Current figures: `reports/model_comparison_table.csv`.
+>
+> | Model (338 days) | Setting | MAE |
+> | :--- | :--- | ---: |
+> | LightGBM | one day ahead | 48,208 |
+> | Seasonal naive | one day ahead | 108,365 |
+> | SARIMA and Prophet, statistically tied (p = 0.74–0.80) | whole window, blind | 94,592 and 97,145 |
+> | LightGBM, recursive | whole window, blind | 107,900 |
+>
+> Two statements below no longer hold: "SARIMA wins", and the "Still outstanding" list. The retrain
+> without test-set early stopping, the Tweedie objective, the significance test
+> (`scripts/compare_multistep_models.py`) and the false-block check (0 of 25) are done. The
+> hyperparameter search and the holdout labels are still open.
 
 **Date:** 2026-12-16
 **Scope:** `README.md` headline metrics, `reports/model_comparison_table.csv`,
