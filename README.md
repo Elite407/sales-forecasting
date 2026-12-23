@@ -173,7 +173,7 @@ flowchart TD
 | ![Earthquake Impact](assets/eda_earthquake_impact.png) | Demand Shock | April 16, 2016 earthquake drove a measured **+17–45%** lift in GROCERY I, BEVERAGES and CLEANING over a pre-quake baseline (same 2015 window as control) — not +300%. |
 | ![Payday Effect](assets/eda_payday_effect.png) | Calendar Seasonality | Quincena paydays lift sales **~+13% on the day _after_** (16th / 1st) and ~+2% on the payday itself, controlling for weekday and month and leaving out 20 December–2 January. The chart shows only the raw payday average (+1.3%), which misses the next-day effect. |
 | ![SARIMA Forecast](assets/sarima_forecast_walkforward.png) | Validation | One 338-day SARIMA forecast, a stress test far beyond the 16-day horizon. It follows the weekly pattern but runs about 11% too low on average. Its 95% interval covers 97% of the days. |
-| ![SHAP Beeswarm Summary](assets/shap_beeswarm_summary.png) | Explainability | The 7-day average of sales dominates, with 61% of the total SHAP effect. Same-day promotions (7%), the long-run average (6%) and yesterday's sales (6%) follow. Values are on the log scale. |
+| ![SHAP Beeswarm Summary](assets/shap_beeswarm_summary.png) | Explainability | The 7-day average of sales dominates, with about half of the total SHAP effect. Yesterday's sales (19%), same-day promotions (6%) and the long-run average (5%) follow. Shares are for a sample of 500 rows and move by a point or two between samples. Values are on the log scale. |
 | ![SHAP Anomaly Breakdown](assets/shap_anomaly_breakdown.png) | Local Attribution | How each feature multiplies the forecast for one flagged day. SHAP values are on the log scale; the labels show the factors. |
 
 ---
@@ -207,7 +207,7 @@ Compare the MAE columns for that.
 > **† MAPE is reported for completeness only — do not rank models by it.** MAPE divides by the
 > actual value, so on days when national sales collapse toward zero (e.g. 1 January, roughly
 > 1–2% of a normal day) a single day's percentage error can run into the thousands of percent
-> and dominate the mean. That is why the frozen seasonal naive shows a 36% MAPE but a 13% WMAPE on the
+> and dominate the mean. That is why the frozen seasonal naive shows a 36% MAPE but a 12% WMAPE on the
 > same forecast. **WMAPE** (error weighted by volume) and **MASE** are the metrics used to
 > rank models here. See `reports/BENCHMARK_CORRECTION.md`.
 
@@ -299,7 +299,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **51 / 51 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **52 / 52 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |

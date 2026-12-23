@@ -1,0 +1,2 @@
+# The checksums and the LightGBM text format need the exact bytes, so Git must not change line endings here.
+models/* -text

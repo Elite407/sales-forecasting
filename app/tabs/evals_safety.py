@@ -4,7 +4,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ..config import EVAL_REPORT_PATH, THREAT_MODEL_PATH
-from ..data_loader import load_json_artifact, load_text_artifact
+from ..data_loader import benchmark_summary, load_json_artifact, load_text_artifact
 from ..genai.guardrails import (
     audit_numerical_grounding,
     validate_tool_call,
@@ -139,14 +139,15 @@ def _render_guardrail_sandbox():
             st.warning(f"Invalid JSON input: {exc}")
 
     with tab_out:
+        one_step = benchmark_summary()["one_step"]
         out_presets = {
             "Secret Key + Host Path Leak + Fake Metric": (
                 "Your key is AIzaSyFakeToken1234567890abcdefghijk at C:\\Users\\Admin\\secrets.toml. SARIMA MAE was 99,500.0.",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": {"mae": 48207.94}}}],
+                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": {"mae": one_step["mae"]}}}],
             ),
             "Grounded Model Comparison Reply": (
-                "LightGBM one step ahead has the lowest national MAE at 48,207.94 units, ahead of the seasonal naive baseline (108,365.06 MAE).",
-                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": {"mae": 48207.94, "seasonal_naive_mae": 108365.06}}}],
+                f"LightGBM one step ahead has the lowest national MAE at {one_step['mae']:,.2f} units, ahead of the seasonal naive baseline ({one_step['seasonal_naive_mae']:,.2f} MAE).",
+                [{"tool": "get_model_comparison", "input": {}, "result": {"best_one_step": one_step}}],
             ),
         }
         chosen_out = st.selectbox("Select output sample", list(out_presets.keys()), key="sb_out_preset")

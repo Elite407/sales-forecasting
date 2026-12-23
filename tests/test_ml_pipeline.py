@@ -1,5 +1,7 @@
+import json
 import os
 
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import pytest
@@ -151,3 +153,16 @@ def test_closed_days_never_enter_the_lags_as_zero_and_25_december_is_forecast_as
 
     fc = nm.zero_when_closed(pd.DataFrame({"predicted": 5.0}, index=days))["predicted"]
     assert fc["2016-12-25"] == 0 and (fc.drop(pd.Timestamp("2016-12-25")) == 5).all()
+
+
+def test_model_files_match_their_checksums():
+    """Git once changed the line endings of lgbm_model.txt on Windows, and LightGBM could not load it."""
+    import hashlib
+
+    models = os.path.join(REPO_ROOT, "models")
+    with open(os.path.join(models, "checksums.json"), encoding="utf-8") as f:
+        expected = json.load(f)
+    for name, digest in expected.items():
+        with open(os.path.join(models, name), "rb") as f:
+            assert hashlib.sha256(f.read()).hexdigest() == digest, name
+    assert lgb.Booster(model_file=os.path.join(models, "lgbm_model.txt")).num_trees() > 0

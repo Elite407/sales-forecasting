@@ -14,7 +14,7 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
 ## Intended use
 
 *   **Use it for:** forecasting sales per store and product family from 1 to about 16 days ahead.
-*   **Use with care:** horizons beyond a few weeks. The model has to reuse its own predictions, and over 338 days it is no better than the seasonal naive.
+*   **Use with care:** horizons beyond a few weeks. The model has to reuse its own predictions, and over 338 days its error is almost twice that of the seasonal naive.
 *   **Don't use it for:** other retailers or countries, or stock decisions without a person checking them.
 
 ## Data
