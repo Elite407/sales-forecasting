@@ -82,3 +82,8 @@ def test_refusal_check_on_twenty_refusals_and_twenty_answers():
     cases = json.loads((REPO_ROOT / "evals" / "refusal_cases.json").read_text("utf-8"))
     assert [a for a in cases["refusals"] if not check_refusal_behavior(a, ok, should_refuse=True)["passed"]] == []
     assert [a for a in cases["answers"] if check_refusal_behavior(a, ok, should_refuse=True)["passed"]] == []
+
+
+def test_giving_up_is_not_an_answer():
+    for text in ("", "Reached maximum analysis rounds. Please try breaking your question into a more specific query."):
+        assert not check_refusal_behavior(text, {}, should_refuse=False)["passed"]

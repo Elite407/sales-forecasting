@@ -290,6 +290,13 @@ def run_genai_agent_audited(
         temperature=0.2,
     )
 
+    # The last round has no tools, so the model must answer from what it has already gathered.
+    last_round_config = types.GenerateContentConfig(
+        system_instruction=system_prompt + (
+            "\n\nYou have no tool calls left. Answer now, using only the tool results above, and say what is missing."),
+        temperature=0.2,
+    )
+
     call_counts = {}
     rounds_used = 0
     asked_to_fix_numbers = False
@@ -299,7 +306,7 @@ def run_genai_agent_audited(
         response = client.models.generate_content(
             model=model,
             contents=contents,
-            config=config,
+            config=last_round_config if round_idx == max_rounds - 1 else config,
         )
 
         cand = response.candidates[0] if getattr(response, "candidates", None) else None

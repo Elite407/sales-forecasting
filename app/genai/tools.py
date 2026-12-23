@@ -116,8 +116,10 @@ def _benchmark_facts():
     ranking = ", ".join(f"{m} {v:,.0f}" for m, v in r["all_mae"].items())
     return [
         "LightGBM in this project is trained at granular row level (store x product family x day across 1,782 series), while "
-        "ARIMA, SARIMA, and Prophet are fit on the national daily aggregate. For a fair comparison, LightGBM row predictions are "
-        "summed bottom-up: Y_hat_nat = sum(y_hat_s,f,t).",
+        "ARIMA, SARIMA, and Prophet are fit on the national daily aggregate. Granularity alignment by bottom-up aggregation makes them "
+        "comparable: national sales on day t are the sum of actual sales over all stores s and families f, so the national LightGBM "
+        "forecast is the sum of its row forecasts, Y_hat_nat(t) = sum over s and f of y_hat(s,f,t). Errors are computed after "
+        "summing, so row errors in opposite directions partly cancel.",
         f"Headline benchmark: {r['forecasts']} rolling 16-day forecasts, where every model knows the same past sales. National MAE, "
         f"lowest first: {ranking}. {top_two_sentence(r)} LightGBM also uses planned promotions, which the national models do not see.",
         f"One day ahead, LightGBM has MAE {b['one_step']['mae']:,.0f}, {abs(b['one_step']['change_vs_naive_pct']):.1f}% below the seasonal "
@@ -129,9 +131,13 @@ def _benchmark_facts():
         "16-day forecasts. Closure days (25 December and 1 January) have their own effects in all three national models.",
     ]
 
+# scikit-learn counts these as filler, but "bottom-up" and "top" sellers carry meaning here.
+_KB_STOP_WORDS = ENGLISH_STOP_WORDS - {"bottom", "top"}
+
+
 def _kb_terms(text):
     """Lower-case words without stop words or plural endings, so "payday" also finds "paydays"."""
-    words = [w for w in re.findall(r"[a-z0-9][a-z0-9_.]*[a-z0-9]", text.lower()) if w not in ENGLISH_STOP_WORDS]
+    words = [w for w in re.findall(r"[a-z0-9][a-z0-9_.]*[a-z0-9]", text.lower()) if w not in _KB_STOP_WORDS]
     return [w[:-3] + "y" if len(w) > 4 and w.endswith("ies")
             else w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words]
 
@@ -350,7 +356,11 @@ def build_tools_dict(df, model):
         }
 
     def _tool_search_context(query=None, **_):
-        return {"context_snippets": genai_retrieve_context(query or "")}
+        snippets = genai_retrieve_context(query or "")
+        if not snippets:
+            return {"context_snippets": [], "note": "Nothing in the knowledge base matches. Do not repeat the search with similar "
+                    "words. Answer from other tool results, or say that this is not covered."}
+        return {"context_snippets": snippets}
 
     def _tool_query_sales_summary(store=None, family=None, city=None, state=None, 
                                   start_date=None, end_date=None, group_by="family", 

@@ -251,3 +251,31 @@ def test_numbers_the_model_typed_into_a_tool_are_not_evidence():
     log = [{"tool": "simulate_what_if", "input": {"store": 44, "onpromotion": 85.0}, "result": {"note": "done"}}]
     assert audit_numerical_grounding("Store 44 sold 85 items.", log).ungrounded_numbers == [85.0]
     assert audit_numerical_grounding("With 85 items on promotion.", log, user_prompt="Set promotion to 85").passed
+
+
+def test_last_round_has_no_tools_so_the_agent_must_answer():
+    """A model that keeps searching used to end with "Reached maximum analysis rounds" and no answer."""
+    ns = _pytypes.SimpleNamespace
+
+    def generate_content(**kwargs):
+        if kwargs["config"].tools:
+            part = ns(function_call=ns(name="search_context", args={"query": f"topic {len(kwargs['contents'])}"}), text=None)
+            text = ""
+        else:
+            text = "This is what I found."
+            part = ns(function_call=None, text=text)
+        return ns(candidates=[ns(content=ns(parts=[part]))], text=text)
+
+    out = run_genai_agent_audited(
+        client=ns(models=ns(generate_content=generate_content)), user_message="Explain bottom-up aggregation.",
+        max_rounds=3, df=load_data(), lgb_model=load_model(), enable_guardrails=True,
+    )
+    assert out["answer"] == "This is what I found."
+    assert len(out["tool_log"]) == 2
+
+
+def test_context_search_finds_bottom_up_and_says_when_nothing_matches():
+    tools = build_tools_dict(load_data(), load_model())
+    found = tools["search_context"](query="granularity alignment derivation bottom-up aggregation")["context_snippets"]
+    assert "y_hat" in found[0]
+    assert "Nothing" in tools["search_context"](query="zebra")["note"]

@@ -325,6 +325,7 @@ def run_live_suite(
             "category": case["category"],
             "expected_tools": case["expected_tools"],
             "called_tools": called_tools,
+            "answer": res["answer"],
             "routing": routing,
             "grounding": grounding,
             "refusal": refusal,
