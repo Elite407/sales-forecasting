@@ -198,6 +198,17 @@ def panel_to_arrays(df: pd.DataFrame) -> tuple:
     return dates, sales, exog
 
 
+def replace_closed_days(hist: np.ndarray, closed: np.ndarray, days) -> None:
+    """In the lag history, a closed day gets the value of the same weekday one week earlier (M62).
+
+    A closure zero is not low demand. Go through `days` in order: 1 January looks back at 25 December.
+    """
+    for i in days:
+        if i >= 7:
+            week_ago = hist[:, i - 7]
+            hist[:, i] = np.where(closed[:, i] & ~np.isnan(week_ago) & ~np.isnan(hist[:, i]), week_ago, hist[:, i])
+
+
 def _nan_mean_std(window: np.ndarray) -> tuple:
     """Row-wise mean and ddof=1 std ignoring NaN (pandas rolling, min_periods=1)."""
     ok = ~np.isnan(window)
@@ -214,8 +225,8 @@ def sales_features_at(lag_hist: np.ndarray, roll_hist: np.ndarray, i: int,
                       run_sum: np.ndarray, run_n: np.ndarray) -> dict:
     """Sales-derived features for date index `i`, using only history strictly before `i`.
 
-    Mirrors notebook 03: `lag_hist` is NaN before a series' first sale; `roll_hist` is
-    additionally NaN on closure days, so neither kind of structural zero enters a window.
+    Mirrors notebook 03: `lag_hist` is NaN before a series' first sale and holds the same weekday
+    a week earlier on closure days; `roll_hist` is NaN on both, so no structural zero enters a window.
     """
     with np.errstate(invalid="ignore", divide="ignore"):
         expanding = np.where(run_n > 0, run_sum / run_n, np.nan)
@@ -233,11 +244,13 @@ def forecast_national(
     exog: dict,
     test_mask: np.ndarray,
     recursive: bool,
+    closed_lag: str = "week",
 ) -> pd.Series:
     """Roll the model forward over the test window and aggregate to a national daily total.
 
     recursive=False -> one-step-ahead: true sales are re-fed as lags every day.
     recursive=True  -> genuine multi-step: the model's own predictions become its lags.
+    closed_lag="zero" keeps the zeros of closed days in the lags (only for scripts/check_closed_day_lags.py).
     A series with no sale before day `i` is forecast as 0 (nothing is known about it yet).
     """
     first = np.flatnonzero(test_mask)[0]
@@ -254,6 +267,8 @@ def forecast_national(
 
     lag_hist = np.where(launched, sales, np.nan)
     roll_hist = np.where(closed, np.nan, lag_hist)
+    if closed_lag == "week":
+        replace_closed_days(lag_hist, closed, range(lag_hist.shape[1]))
     seen = roll_hist[:, :first]
     run_sum, run_n = np.nansum(seen, axis=1), (~np.isnan(seen)).sum(axis=1)
 
@@ -264,12 +279,17 @@ def forecast_national(
             feats[c] if c in SALES_DERIVED else exog[c][:, i] for c in MODEL_FEATURES
         ])
         preds = np.where(launched[:, i - 1], np.clip(model.predict(X), 0, None), 0.0)
+        day = pd.Timestamp(dates[i])
+        if (day.month, day.day) == (12, 25):
+            preds = np.zeros_like(preds)  # every store is closed
 
         if test_mask[i]:
             out[pd.Timestamp(dates[i])] = float(preds.sum())
             if recursive:
                 lag_hist[:, i] = np.where(launched[:, i], preds, np.nan)
                 roll_hist[:, i] = np.where(closed[:, i], np.nan, lag_hist[:, i])
+                if closed_lag == "week":
+                    replace_closed_days(lag_hist, closed, [i])
 
         run_sum = run_sum + np.nan_to_num(roll_hist[:, i])
         run_n = run_n + ~np.isnan(roll_hist[:, i])
@@ -337,7 +357,7 @@ def main() -> None:
     # repeat the last observed week forward over the whole horizon with no new data.
     origin = national.loc[national.index < shared.min()].tail(SEASONAL_PERIOD).to_numpy()
     horizon = np.arange(len(shared))
-    frozen = origin[horizon % SEASONAL_PERIOD]
+    frozen = np.where((shared.month == 12) & (shared.day == 25), 0.0, origin[horizon % SEASONAL_PERIOD])
     results["Seasonal Naive (multi-step, frozen origin)"] = compute_metrics(
         actual.to_numpy(), frozen, mase_denom)
     notes["Seasonal Naive (multi-step, frozen origin)"] = (

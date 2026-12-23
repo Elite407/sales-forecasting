@@ -41,6 +41,11 @@ SARIMA_CANDIDATES = [
     ((2, 1, 2), (1, 1, 1, 7)), ((4, 1, 0), (2, 1, 0, 7)), ((0, 1, 1), (0, 1, 1, 7)),
     ((1, 1, 1), (0, 1, 1, 7)), ((2, 1, 1), (0, 1, 1, 7)), ((1, 0, 1), (0, 1, 1, 7)),
 ]
+# (growth, yearly Fourier pairs) added to the log models: a seasonal difference alone knows neither.
+SARIMA_EXTRAS = [
+    dict(order=(1, 0, 1), seasonal_order=(0, 1, 1, 7), log=True, growth=True),
+    dict(order=(1, 0, 1), seasonal_order=(0, 1, 1, 7), log=True, growth=True, yearly=3),
+]
 # Each Prophet variant changes one thing compared with the line above it.
 PROPHET_VARIANTS = {
     "basic additive": dict(mode="additive", closures=False, holidays=False),
@@ -72,6 +77,13 @@ def closure_flags(index: pd.DatetimeIndex) -> pd.DataFrame:
     }, index=index)
 
 
+def zero_when_closed(f: pd.DataFrame) -> pd.DataFrame:
+    """Every store is closed on 25 December, so no model needs to guess: the forecast is 0."""
+    f = f.copy()
+    f.loc[closure_flags(f.index)["closed_25dec"] == 1, :] = 0.0
+    return f
+
+
 def rolling_origins(y: pd.Series, first: int, horizon: int = HORIZON) -> list[int]:
     """Positions of the first forecast day of every complete, non-overlapping block from `first` on."""
     return list(range(first, len(y) - horizon + 1, horizon))
@@ -81,8 +93,16 @@ def rolling_origins(y: pd.Series, first: int, horizon: int = HORIZON) -> list[in
 class SarimaForecaster:
     """SARIMAX with closure flags, fitted on log sales or on sales divided by a constant."""
 
-    def __init__(self, order, seasonal_order=None, log=True):
+    def __init__(self, order, seasonal_order=None, log=True, growth=False, yearly=0):
+        self.growth, self.yearly = growth, yearly
         self.order, self.seasonal_order, self.log = tuple(order), tuple(seasonal_order or (0, 0, 0, 0)), log
+
+    def _exog(self, index):
+        x = closure_flags(index)
+        angle = 2 * np.pi * index.dayofyear.to_numpy() / 365.25
+        for k in range(1, self.yearly + 1):
+            x[f"year_sin_{k}"], x[f"year_cos_{k}"] = np.sin(k * angle), np.cos(k * angle)
+        return x
 
     def _to_model(self, y):
         return np.log1p(y) if self.log else y / RAW_SCALE
@@ -94,8 +114,8 @@ class SarimaForecaster:
         from statsmodels.tsa.statespace.sarimax import SARIMAX
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            model = SARIMAX(self._to_model(y), exog=closure_flags(y.index), order=self.order,
-                            seasonal_order=self.seasonal_order,
+            model = SARIMAX(self._to_model(y), exog=self._exog(y.index), order=self.order,
+                            seasonal_order=self.seasonal_order, trend="c" if self.growth else "n",
                             enforce_stationarity=True, enforce_invertibility=True)
             self.result = model.fit(disp=False, maxiter=maxiter)
         # "converged" is only the optimiser's opinion: also check that it left its starting point.
@@ -105,31 +125,32 @@ class SarimaForecaster:
 
     def update(self, y_new: pd.Series) -> "SarimaForecaster":
         """Same parameters, state brought up to date with newly observed days."""
-        out = SarimaForecaster(self.order, self.seasonal_order, self.log)
-        out.result = self.result.append(self._to_model(y_new), exog=closure_flags(y_new.index), refit=False)
+        out = SarimaForecaster(self.order, self.seasonal_order, self.log, self.growth, self.yearly)
+        out.result = self.result.append(self._to_model(y_new), exog=self._exog(y_new.index), refit=False)
         out.converged = self.converged
         return out
 
     def forecast(self, index: pd.DatetimeIndex, alpha: float = 0.05) -> pd.DataFrame:
-        fc = self.result.get_forecast(steps=len(index), exog=closure_flags(index))
+        fc = self.result.get_forecast(steps=len(index), exog=self._exog(index))
         ci = np.asarray(fc.conf_int(alpha=alpha))
-        return pd.DataFrame({
+        return zero_when_closed(pd.DataFrame({
             "predicted": self._to_units(np.asarray(fc.predicted_mean)),
             "lower_ci": self._to_units(ci[:, 0]),
             "upper_ci": self._to_units(ci[:, 1]),
-        }, index=index)
+        }, index=index))
 
     def label(self) -> str:
         name = str(self.order).replace(" ", "")
         if any(self.seasonal_order):
             p, d, q, s = self.seasonal_order
-            return f"SARIMA {name}({p},{d},{q})[{s}]"
+            extra = " + growth" * self.growth + " + yearly" * bool(self.yearly)
+            return f"SARIMA {name}({p},{d},{q})[{s}]{extra}"
         return f"ARIMA {name}"
 
 
-def rolling_sarima(y: pd.Series, first: int, order, seasonal_order, log) -> pd.DataFrame:
+def rolling_sarima(y: pd.Series, first: int, order, seasonal_order, log, growth=False, yearly=0) -> pd.DataFrame:
     """Parameters fitted once before `first`; the state is updated with real sales before every origin."""
-    model = SarimaForecaster(order, seasonal_order, log).fit(y.iloc[:first])
+    model = SarimaForecaster(order, seasonal_order, log, growth, yearly).fit(y.iloc[:first])
     rows, at = [], first
     for o in rolling_origins(y, first):
         if o > at:
@@ -177,9 +198,9 @@ def fit_prophet(y: pd.Series, mode: str, closures: bool, holidays: bool):
 def forecast_prophet(m, index: pd.DatetimeIndex) -> pd.DataFrame:
     np.random.seed(42)
     f = m.predict(pd.DataFrame({"ds": index}))
-    return pd.DataFrame({"predicted": f["yhat"].clip(lower=0).to_numpy(),
+    return zero_when_closed(pd.DataFrame({"predicted": f["yhat"].clip(lower=0).to_numpy(),
                          "lower_ci": f["yhat_lower"].clip(lower=0).to_numpy(),
-                         "upper_ci": f["yhat_upper"].clip(lower=0).to_numpy()}, index=index)
+                         "upper_ci": f["yhat_upper"].clip(lower=0).to_numpy()}, index=index))
 
 
 def rolling_prophet(y: pd.Series, first: int, **variant) -> pd.DataFrame:
@@ -200,9 +221,12 @@ def rolling_seasonal_naive(y: pd.Series, first: int) -> pd.DataFrame:
 
 # ------------------------------------------------------------------------------ scoring
 def _block(y: pd.Series, o: int, predicted) -> pd.DataFrame:
+    """One 16-day forecast. The 25 December rule applies to every model, the seasonal naive included."""
+    days = y.index[o:o + HORIZON]
+    predicted = zero_when_closed(pd.DataFrame({"predicted": np.asarray(predicted, dtype=float)}, index=days))
     return pd.DataFrame({
-        "origin": y.index[o - 1], "date": y.index[o:o + HORIZON], "horizon": np.arange(1, HORIZON + 1),
-        "actual": y.iloc[o:o + HORIZON].to_numpy(), "predicted": np.asarray(predicted),
+        "origin": y.index[o - 1], "date": days, "horizon": np.arange(1, HORIZON + 1),
+        "actual": y.iloc[o:o + HORIZON].to_numpy(), "predicted": predicted["predicted"].to_numpy(),
     })
 
 
@@ -232,6 +256,8 @@ def select(workers: int = 4) -> pd.DataFrame:
             for log in (False, True):
                 label = SarimaForecaster(order, seasonal, log).label() + (" log" if log else " raw")
                 jobs.append((kind, label, dict(order=order, seasonal_order=seasonal, log=log)))
+    for kwargs in SARIMA_EXTRAS:
+        jobs.append(("sarima", SarimaForecaster(**kwargs).label() + " log", kwargs))
     jobs += [("prophet", f"Prophet {name}", v) for name, v in PROPHET_VARIANTS.items()]
     with ProcessPoolExecutor(workers) as pool:
         rows = list(pool.map(_run, jobs))

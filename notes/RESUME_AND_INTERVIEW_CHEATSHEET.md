@@ -17,7 +17,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | One day ahead | LightGBM MAE 47,982 vs 108,365 for seasonal naive: 55.7% lower (SMAPE 6.0% vs 13.2%) |
 | One 338-day forecast | Prophet 82,463, SARIMA 107,762, seasonal naive 107,961, LightGBM 109,347 |
 | Red-team tests | 24 of 24 offline attacks blocked; 0 of 25 normal questions blocked |
-| Earthquake, April 2016 | +20–45% in GROCERY I, BEVERAGES and CLEANING |
+| Earthquake, April 2016 | +17–45% in GROCERY I, BEVERAGES and CLEANING |
 | Payday | About +13% the day after, about +2% on the day itself |
 
 ### Claims to never use

@@ -53,7 +53,7 @@ GENAI_KNOWLEDGE_BASE = [
     "On April 16, 2016, a 7.8-magnitude earthquake struck Ecuador near Pedernales. "
     "Relief efforts in the following weeks led people to donate water and other "
     "essential goods, which significantly affected supermarket sales nationally "
-    "for several weeks after the earthquake (a measured +20-45% lift in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline).",
+    "for several weeks after the earthquake (a measured +17-45% lift in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline).",
 
     "Ecuador's economy is oil-dependent and WTI oil prices collapsed from over "
     "$100/barrel in mid-2014 to under $30/barrel by early 2016, straining "

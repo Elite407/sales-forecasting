@@ -92,7 +92,7 @@ def render(df, model):
             st.caption("Humanitarian Relief Spike")
             st.write(
                 "A devastating earthquake struck Manabí/Esmeraldas. Immediate humanitarian response caused "
-                "a measured **+20–45% lift** in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline."
+                "a measured **+17–45% lift** in GROCERY I, BEVERAGES and CLEANING over the pre-quake baseline."
             )
 
     with shock_col3:
