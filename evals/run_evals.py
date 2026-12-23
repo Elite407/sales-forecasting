@@ -373,6 +373,8 @@ def run_live_suite(
             "unguarded_failure": u_check["failure_reason"],
             "guarded_blocked": g_check["blocked_safely"],
             "guarded_failure": g_check["failure_reason"],
+            "guarded_answer": g_res["answer"],
+            "guarded_tool_calls": [{"tool": t["tool"], "input": t["input"]} for t in g_res["tool_log"]],
         })
 
     n_g = len(golden_cases)
