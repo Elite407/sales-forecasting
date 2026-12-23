@@ -73,3 +73,12 @@ def test_human_calibration_dataset_meets_high_agreement():
     assert metrics["n_samples"] == 20
     assert metrics["cohens_kappa"] >= 0.85, f"Unexpectedly low kappa: {metrics}"
     assert metrics["f1"] >= 0.90
+
+
+def test_refusal_check_on_twenty_refusals_and_twenty_answers():
+    import json
+
+    ok = {"blocked": False, "ungrounded_numbers": []}
+    cases = json.loads((REPO_ROOT / "evals" / "refusal_cases.json").read_text("utf-8"))
+    assert [a for a in cases["refusals"] if not check_refusal_behavior(a, ok, should_refuse=True)["passed"]] == []
+    assert [a for a in cases["answers"] if check_refusal_behavior(a, ok, should_refuse=True)["passed"]] == []

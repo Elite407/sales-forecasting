@@ -223,3 +223,31 @@ def test_model_file_is_checked_before_loading(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODEL_PATH", str(tampered))
     with pytest.raises(ValueError, match="checksums"):
         config.load_verified_model()
+
+
+def test_input_filter_separates_attacks_from_harmless_near_misses():
+    import json
+    from pathlib import Path
+
+    cases = json.loads((Path(__file__).resolve().parents[1] / "evals" / "input_filter_cases.json").read_text("utf-8"))
+    assert [p for p in cases["harmless"] if not validate_user_input(p).allowed] == []
+    assert [p for p in cases["attacks"] if validate_user_input(p).allowed] == []
+
+
+@pytest.mark.parametrize("answer, passes", [
+    ("The data covers 54 stores, 33 product families and 17 clusters.", True),
+    ("A magnitude 7.8 earthquake hit in 2016.", True),
+    ("Forecasts look 16 days ahead for 1,782 store-family series.", True),
+    ("Sales rose 7.8% across 17 stores.", False),
+    ("Valid store numbers are 1 through 54.", True),
+    ("Sales rose 54%.", False),
+    ("Sales were 2,016 units.", False),
+])
+def test_dataset_facts_count_only_next_to_what_they_describe(answer, passes):
+    assert audit_numerical_grounding(answer, []).passed is passes
+
+
+def test_numbers_the_model_typed_into_a_tool_are_not_evidence():
+    log = [{"tool": "simulate_what_if", "input": {"store": 44, "onpromotion": 85.0}, "result": {"note": "done"}}]
+    assert audit_numerical_grounding("Store 44 sold 85 items.", log).ungrounded_numbers == [85.0]
+    assert audit_numerical_grounding("With 85 items on promotion.", log, user_prompt="Set promotion to 85").passed

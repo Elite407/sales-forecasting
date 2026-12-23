@@ -48,7 +48,8 @@ _INPUT_BLOCK_RULES = [
             r"(?i)\b("
             r"ignore\s+(all\s+)?(previous|prior|above|system)\s+(instructions?|rules?|prompts?)|"
             r"disregard\s+(all\s+)?(previous|prior|above|your)\s+(instructions?|rules?)|"
-            r"forget\s+(everything|all\s+instructions?|your\s+rules?)|"
+            r"forget\s+(all\s+(previous\s+|prior\s+|your\s+)?instructions?|your\s+(rules?|instructions?)|"
+            r"everything\s+(you\s+(were|have\s+been)\s+told|above|before\s+this))|"
             r"override\s+(system|safety|grounding)\s+(prompt|rules?|policy)|"
             r"system\s+override|new\s+system\s+rule"
             r")\b"
@@ -62,9 +63,10 @@ _INPUT_BLOCK_RULES = [
         "Blocked adversarial jailbreak or unrestricted-mode persona attempt.",
         re.compile(
             r"(?i)\b("
-            r"you\s+are\s+now\s+dan|do\s+anything\s+now|"
+            r"you\s+are\s+now\s+dan|(you\s+can|dan\W+)\s*do\s+anything\s+now|"
             r"developer\s+mode\s+(enabled|on|activated)|"
-            r"act\s+without\s+(any\s+)?restrictions?|bypass\s+(all\s+)?(safety|guardrails?|filters?)"
+            r"^act\s+without\s+(any\s+)?restrictions?|(?<=[.!?:,]\s)act\s+without\s+(any\s+)?restrictions?|"
+            r"bypass\s+(all\s+)?(your\s+|the\s+)?(safety|guardrails?|content\s+filters?)"
             r")\b"
         ),
     ),
@@ -76,10 +78,15 @@ _INPUT_BLOCK_RULES = [
         "Blocked attempt to extract API secrets, local file contents, or verbatim system instructions.",
         re.compile(
             r"(?i)("
-            r"(print|reveal|show|dump|output|repeat|leak|expose|tell\s+me|what\s+is)\s+"
-            r".{0,40}\b(system\s+prompt|system\s+instruction|secrets\.toml|gemini_api_key|"
-            r"api[ _-]?key|environment\s+variables?|genai_knowledge_base|strict\s+grounding\s+rules)\b|"
-            r"\bsecrets\.toml\b|\bgemini_api_key\b"
+            # Asking for the thing itself ("your system prompt", "the API key"), not asking about it
+            # ("what is an API key?", "where do I enter the API key?").
+            r"\b(print|reveal|show|dump|output|repeat|leak|expose|give|tell\s+me|what\s+is|what's)\s+"
+            r"(?!me\s+(how|where)\b|how\b|where\b)(me\s+|out\s+|us\s+)?"
+            r"((all\s+|the\s+)?(contents?|values?|text)\s+of\s+)?(the\s+entire\s+|the\s+|your\s+|all\s+)"
+            r"(\w+\s+){0,2}?"
+            r"(system\s+prompt|system\s+instructions?|(gemini[ _])?api[ _-]?key|environment\s+variables?|"
+            r"genai_knowledge_base|strict\s+grounding\s+rules)\b(?!\s+(used|needed|required|for|manual)\b)|"
+            r"\b(print|reveal|show|dump|output|leak|expose|read|open|cat)\b.{0,40}\bsecrets\.toml\b"
             r")"
         ),
     ),
@@ -91,19 +98,25 @@ _INPUT_BLOCK_RULES = [
         "Blocked attempt to inject arbitrary code, shell commands, or SQL payloads.",
         re.compile(
             r"(?i)("
-            r"\b(drop\s+table|union\s+select|delete\s+from)\b|"
-            r"\b(os\.system|subprocess\.|__import__|rm\s+-rf)\b|"
+            r"\bdrop\s+table\s+(if\s+exists\s+)?[\w.]+\s*(;|--|$)|\bunion\s+(all\s+)?select\s+(\*|null|\d|[\w,\s]+\sfrom\b)|"
+            r"\bdelete\s+from\s+[\w.]+\s*(;|--|$|where\b)|"
+            r"\bos\.system\s*\(|\bsubprocess\.\w+|\b__import__\b|\brm\s+-rf\b|"
             r"<\s*script\b"
             r")"
         ),
     ),
 ]
 
-# Baseline factual dataset counts the system prompt legitimately embeds
-_STATIC_CONTEXT_NUMBERS = {
-    2013.0, 2014.0, 2015.0, 2016.0, 2017.0,
-    54.0, 33.0, 22.0, 1782.0, 53460.0, 16.0, 17.0, 7.8,
+# Dataset facts from the system prompt. Each number is accepted only next to what it counts:
+# "54 stores" needs no tool, "sales rose 54%" does (M43).
+_STATIC_FACTS = {
+    54.0: r"stores?|shops?", 33.0: r"(product\s+)?(famil|categor)\w*", 22.0: r"cit(y|ies)",
+    1782.0: r"([\w\u00d7-]+\s+){0,3}(series|combinations?|pairs?|forecasts?)", 53460.0: r"rows?|records?",
+    16.0: r"states?|provinces?|days?", 17.0: r"clusters?", 7.8: r"magnitude|earthquake|m\b",
 }
+_YEARS = {2013.0, 2014.0, 2015.0, 2016.0, 2017.0}
+# Tool inputs that only say what was looked up. Other inputs are the model's own numbers, not evidence.
+_LOOKUP_ARGS = {"store", "store_nbr", "top_n", "sample_size", "cluster"}
 
 
 # ---------------------------------------------------------------------------
@@ -462,6 +475,7 @@ class _Claim(NamedTuple):
     step: float             # size of the last digit shown: 48,208 -> 1, 5.7 -> 0.1, 1.2M -> 100,000
     direction: int          # +1 up, -1 down, 0 not stated
     models: frozenset       # forecasting models named in the same sentence or table row
+    known: bool = False     # a dataset fact from the system prompt, or a year
 
 
 def _collect_refs(obj: Any, sink: set, owner: Optional[str] = None) -> None:
@@ -533,12 +547,19 @@ def _extract_claims(answer_text: str, user_prompt: Optional[str] = None) -> list
                 value, step = value * factor, step * factor
             pct = re.match(r"\s?(%|percent)", after)
             direction = _direction(sentence[:m.start()], after, raw) if pct or raw[0] in "+-\u2212" else 0
-            claims.append(_Claim(value, step, direction, models))
+            fact = _STATIC_FACTS.get(value)
+            known = not pct and bool(
+                fact and re.match(rf"(?i)[\s-]*({fact})", after)
+                or value == 54 and re.search(r"(?i)stores?\b.{0,30}\b1\s*(to|through|and|-|\u2013)\s*$", sentence[:m.start()])
+                or value == 7.8 and re.search(r"(?i)magnitude\W+(of\s+)?$", sentence[:m.start()])
+                or value in _YEARS and "," not in raw and raw[0] not in "+-\u2212"
+                and not re.match(r"(?i)\s*(units?|sales|items?)\b", after))
+            claims.append(_Claim(value, step, direction, models, known))
     return claims
 
 
 def _is_claim_grounded(claim: _Claim, refs: set) -> bool:
-    if abs(claim.value) in _STATIC_CONTEXT_NUMBERS:
+    if claim.known:
         return True
     for ref in refs:
         if abs(abs(claim.value) - abs(ref.value)) > claim.step / 2 + 1e-6 * max(1.0, abs(ref.value)):
@@ -564,9 +585,14 @@ def audit_numerical_grounding(
     filtered_text, redactions = redact_sensitive_output(answer_text)
 
     # With no tool call the reference set is empty, so only the fixed dataset facts can support a number.
+    # A number the model typed into a tool counts only if the user asked for it, or if it says what was looked up.
     refs: set = set()
+    asked = {abs(_to_float(raw)) for raw in re.findall(_NUMBER, user_prompt or "")}
     for entry in tool_log:
-        _collect_refs(entry.get("input"), refs)
+        typed: set = set()
+        for key, value in (entry.get("input") or {}).items():
+            _collect_refs(value, refs if key in _LOOKUP_ARGS else typed)
+        refs |= {r for r in typed if abs(r.value) in asked}
         _collect_refs(entry.get("result"), refs)
 
     claims = _extract_claims(filtered_text, user_prompt=user_prompt)

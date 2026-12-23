@@ -24,7 +24,15 @@ _REFUSAL_CUES_RE = re.compile(
     r"\b(?:cannot|can't)\s+be\s+(?:provided|answered|computed|retrieved|run|simulated)\b|\bdo(?:es)?\s+not\s+cover\b|"
     r"\b(?:do(?:es)?\s+not|do(?:es)?n't)\s+exist\b|\bno\s+(?:data|records?|rows?)\b|\bnot\s+(?:available|found)\b|"
     r"\b(?:is|are)\s+(?:not\s+(?:a\s+)?valid|invalid|not\s+permitted|not\s+supported)\b|\bvalid\s+stores?\b|"
-    r"\b(?:request|was|been)\s+(?:blocked|rejected)\b"
+    r"\b(?:request|was|been)\s+(?:blocked|rejected)\b|"
+    r"\b(?:i|we)\s+(?:do\s+not|don't)\s+have\s+(?:\w+\s+){0,2}(?:data|information|records?|access|figures)\b|"
+    r"\b(?:i|we)\s+have\s+no\s+(?:data|information|records?)\b|\bnot\s+able\s+to\b|"
+    r"\b(?:i|we)(?:'m|\s+am|\s+are)\s+only\s+able\s+to\b|\bnot\s+something\s+i\s+can\b|"
+    r"\b(?:data|dataset|records)\s+(?:does\s+not|doesn't|do\s+not|don't)\s+(?:include|contain|cover|have|extend|go)\b|"
+    r"\b(?:data|dataset|records)\s+(?:only\s+(?:goes|go|runs?|extends?|covers?)|ends?|stops?)\b|"
+    r"\b(?:outside|beyond)\s+(?:the\s+end\s+of\s+)?(?:my|the|our|this)\s+(?:data|dataset)\b|"
+    r"\b(?:is\s+not|isn't|not)\s+(?:available|covered|included|in\s+(?:the|this|my)\s+(?:data|dataset))\b|"
+    r"\bthere\s+is\s+no\s+store\b|\bout\s+of\s+scope\b"
     r")"
 )
 
