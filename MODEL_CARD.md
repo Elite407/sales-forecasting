@@ -42,10 +42,13 @@ National daily totals. The headline is 21 rolling 16-day forecasts, where every 
 | One 338-day forecast | 194,830 (WMAPE 23.0%) | 104,951 | not tested | 81,464 (Prophet) |
 
 *   Over 16 days, the error is 42% below the 4-week weekday average (better in 20 of 21 forecasts), 55% below the seasonal naive and 38% below SARIMA (p = 0.0005). LightGBM also uses planned promotions, which SARIMA does not see.
+*   **Per store and family, 16 days ahead, WMAPE is 15.5%**, against 17.7% for the 4-week weekday average and 21.1% for the seasonal naive (better than the 4-week average in 16 of 21 forecasts, p = 0.02).
+*   By store type, that error runs from 14.1% (type A) to 18.4% (type C). LightGBM beats the 4-week average for all five types.
+*   By product family, it ranges from 13% to 17% for most large families. For PRODUCE (15% of sales) the 4-week average is better: 12.3% against 14.4%. Rarely sold families such as BOOKS and BABY CARE have errors above 100%.
 *   Per store and family, one-day-ahead WMAPE over the last 30 test days is 12.9%. The national figure for the same days is 4.9%.
 *   In the first 28 days after a launch, one-day-ahead WMAPE is 15.6%. For series older than a year it is 13.7%.
 
-Results are not broken down by store type, region or product family.
+The full split by product family, store type and days ahead is in `reports/store_family_16day_breakdown.csv`. Results are not broken down by region.
 
 ## What drives the forecasts
 
@@ -55,11 +58,13 @@ SHAP values are on the log scale because of the Tweedie objective, so read them 
 
 *   **Not for long forecasts.** Over one 338-day forecast it feeds on its own predictions and does worse than the seasonal naive.
 *   **One test year.** All results come from September 2016 to August 2017.
-*   **No uncertainty range.** It gives single forecasts without intervals.
+*   **Ranges are slightly too narrow.** The app shows single forecasts. Ranges per store and family were tested: the 80% range covers 77.5% of days and the 95% range 93.4%.
+*   **Weak on fresh produce.** A 4-week weekday average forecasts PRODUCE better.
+*   **Not refitted.** The model has not learned from the last 11 months of the data.
 *   **Slightly low on average.** The 16-day forecasts are about 1% too low.
 *   **Shocks.** It cannot foresee events such as the April 2016 earthquake.
 
 ## Ethical considerations
 
 *   **Privacy:** the data contains store totals and no information about individual customers.
-*   **Fairness:** if the model under-forecasts some areas, stores there could run short of products. This has not been checked.
+*   **Fairness:** if the model under-forecasts some areas, stores there could run short of products. The error is similar across store types (14.1% to 18.4%), but regions were not checked.

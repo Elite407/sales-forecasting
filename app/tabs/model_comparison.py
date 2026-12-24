@@ -1,6 +1,34 @@
 import streamlit as st
-from ..data_loader import benchmark_summary, load_comparison, load_rolling, top_two_sentence
-from ..config import COMPARISON_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG
+from ..data_loader import benchmark_summary, load_comparison, load_csv_artifact, load_rolling, top_two_sentence
+from ..config import COMPARISON_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG, STORE_LEVEL_PARTS_PATH, STORE_LEVEL_PATH
+
+SHIPPED = "LightGBM (shipped, recursive)"
+AVERAGE = "4-week weekday average"
+
+
+def render_store_level():
+    """The same 16-day forecasts, scored for each store and product family instead of the national total."""
+    table, parts = load_csv_artifact(STORE_LEVEL_PATH), load_csv_artifact(STORE_LEVEL_PARTS_PATH)
+    if table is None or parts is None:
+        return
+    st.subheader("The same forecasts, per store and product family")
+    shown = table[["Model", "WMAPE", "Bias_%", "Beats_weekday_average"]].rename(columns={
+        "WMAPE": "Error, % of sales", "Bias_%": "Bias, % of sales", "Beats_weekday_average": "Beats 4-week average"}).fillna({"Beats 4-week average": "–"})
+    st.dataframe(shown.round(1), use_container_width=True, hide_index=True)
+    error = table.set_index("Model")["WMAPE"]
+    families = parts[parts["group"] == "family"]
+    worse = families[families["recursive_WMAPE"] > families["weekday_average_WMAPE"]]
+    st.caption(
+        f"For one store and one product family, 16-day forecasts are off by {error[SHIPPED]:.1f}% of sales, against {error[AVERAGE]:.1f}% for the "
+        f"4-week average. The national error is lower because store errors partly cancel out. The simple average is better for "
+        f"{len(worse)} of {len(families)} families, which make up {worse['share_of_sales_%'].sum():.0f}% of sales."
+    )
+    with st.expander("Error by product family, store type and days ahead"):
+        st.dataframe(parts[["group", "value", "share_of_sales_%", "recursive_WMAPE", "weekday_average_WMAPE"]].rename(columns={
+            "group": "Split by", "value": "Value", "share_of_sales_%": "Share of sales, %",
+            "recursive_WMAPE": "LightGBM error, %", "weekday_average_WMAPE": "4-week average error, %"}).round(1),
+            use_container_width=True, hide_index=True)
+
 
 def render():
     st.header("Model Comparison")
@@ -9,6 +37,7 @@ def render():
         st.subheader("Headline: rolling 16-day forecasts")
         st.dataframe(load_rolling(), use_container_width=True, hide_index=True)
         st.caption(f"{roll['forecasts']} forecasts in a row over the test window, with the same past sales known to every model. {top_two_sentence(roll)}")
+        render_store_level()
         st.subheader("One day ahead, and one 338-day forecast")
         comp = load_comparison()
         st.dataframe(comp, use_container_width=True)

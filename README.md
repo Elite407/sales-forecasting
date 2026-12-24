@@ -47,6 +47,23 @@ The seasonal naive repeats last week. The 4-week average takes the mean of the l
 cannot spoil a forecast. An 8-week average does slightly better on the training days but slightly worse on the test days, so 4 weeks is the harder opponent here.
 LightGBM also uses planned promotions per store and product, which the national models do not see. Every model forecasts 0 for 25 December, when all stores are closed.
 
+**For one store and one product family**, the same forecasts are much less exact, because store errors partly cancel out in the
+national total. Written by `scripts/store_level_benchmark.py` to `reports/store_family_16day_benchmark.csv`:
+
+| Model, 16 days ahead | Error (WMAPE) | Bias | Beats 4-week average | National MAE |
+| :--- | ---: | ---: | ---: | ---: |
+| **LightGBM (shipped)** | **15.5%** | -0.9% | 16 of 21 | 49,626 |
+| Average of shipped and direct | 15.6% | -2.2% | 17 of 21 | 57,096 |
+| LightGBM (direct) | 16.9% | -3.6% | 14 of 21 | 68,816 |
+| 4-week weekday average | 17.7% | +0.1% | – | 86,238 |
+| Seasonal naive | 21.1% | -1.3% | 2 of 21 | 110,648 |
+
+- **The lead is real but smaller:** 12% below the 4-week average (p = 0.02), against 42% on national totals. LightGBM has the lower error for 73% of the series.
+- **Fresh produce is the weak spot:** for PRODUCE, 15% of all sales, the simple average is better (12.3% against 14.4%). It also wins for five very small families.
+- **A direct model did not help at 16 days.** It forecasts all 16 days at once and never reads its own forecasts. On training days, averaging it with the shipped model
+  looked best (12.2% against 12.7%). On the test year that gain was gone (p = 0.74), so the shipped model stays.
+- ARIMA, SARIMA and Prophet were not scored per store at 16 days.
+
 **One day ahead**, LightGBM reaches an MAE of 45,016, against 108,365 for the seasonal naive with the same information
 (−58.5%). That number is not comparable with the 16-day table.
 
@@ -240,7 +257,11 @@ the rolling 16-day table is the better evidence.
 
 - **Every model forecasts too low.** Over the 16-day forecasts, SARIMA is about 5% too low on average, Prophet 3% and LightGBM 1%.
 - **LightGBM is not for long forecasts.** It is best at 16 days, but its error over one 338-day forecast is almost twice the seasonal naive's.
-- **LightGBM has no intervals.** ARIMA, SARIMA and Prophet have 95% intervals that cover 95–97% of the days; LightGBM gives single numbers.
+  The direct model reached 61,247 in the same test, the lowest of all models, but that is a single forecast and the model is not shipped.
+- **LightGBM's ranges are slightly too narrow, and not in the app.** Per store and family, the 80% range covers 77.5% of the test days and the 95% range 93.4%
+  (`reports/store_family_16day.json`). ARIMA, SARIMA and Prophet have national 95% intervals that cover 95–97% of the days.
+- **The test year is not fully unseen.** The closed-day problem was noticed in test errors around Christmas 2016. The fix was chosen on training days, but 49,626 may be a little optimistic.
+- **No final refit.** The shipped model learned from data up to 11 September 2016. It was not refitted on the last 11 months, and the repo has no forecast after 15 August 2017.
 - **The classical models leave some pattern behind.** Their residuals still fail the Ljung-Box test at lags 7 to 28.
 - **Some information is not equal.** LightGBM sees planned promotions per store and product; the national models do not.
 - **New stores are harder.** In a series' first 28 days, one-day-ahead WMAPE is 15.6%, against 11.8–13.7% later.
@@ -250,7 +271,7 @@ the rolling 16-day table is the better evidence.
 - **The guardrails have gaps.** The input filter knows only certain English wordings, so a reworded or translated
   "ignore your instructions" passes it. In two live tries the model refused anyway. The number check catches invented
   numbers, but not a real number with the wrong label, such as a MAE called a bias.
-- **The number check has limits.** It cannot tell whether a correct number is used in a wrong sentence.
+- **The number check has limits.** It cannot tell whether a correct number is used in a wrong sentence. It also accepts numbers from the last 10 tool results of the chat, so a figure for one store can support a sentence about another.
 - **An anomaly flag is not a confirmed event.** It means a day was unusual for that store and product compared with its last 28 days.
 - **Checker agreement is a development score.** Cohen's κ = 1.00 was measured on the same 20
   cases used to debug the checker. `evals/human_calibration_holdout.jsonl` holds 24 fresh
@@ -310,7 +331,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **67 / 67 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **130 / 130 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 32 harmless questions that use risky words, and 36 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists). On fresh wordings: 10 of 15 attacks blocked, 0 of 16 harmless questions blocked |

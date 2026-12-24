@@ -239,7 +239,7 @@ def sales_features_at(lag_hist: np.ndarray, roll_hist: np.ndarray, i: int,
     return feats
 
 
-def forecast_national(
+def forecast_series(
     model,
     dates: np.ndarray,
     sales: np.ndarray,
@@ -247,8 +247,8 @@ def forecast_national(
     test_mask: np.ndarray,
     recursive: bool,
     closed_lag: str = "week",
-) -> pd.Series:
-    """Roll the model forward over the test window and aggregate to a national daily total.
+) -> pd.DataFrame:
+    """Roll the model forward over the test window: one row per store x family series, one column per day.
 
     recursive=False -> one-step-ahead: true sales are re-fed as lags every day.
     recursive=True  -> genuine multi-step: the model's own predictions become its lags.
@@ -286,7 +286,7 @@ def forecast_national(
             preds = np.zeros_like(preds)  # every store is closed
 
         if test_mask[i]:
-            out[pd.Timestamp(dates[i])] = float(preds.sum())
+            out[pd.Timestamp(dates[i])] = preds
             if recursive:
                 lag_hist[:, i] = np.where(launched[:, i], preds, np.nan)
                 roll_hist[:, i] = np.where(closed[:, i], np.nan, lag_hist[:, i])
@@ -296,7 +296,12 @@ def forecast_national(
         run_sum = run_sum + np.nan_to_num(roll_hist[:, i])
         run_n = run_n + ~np.isnan(roll_hist[:, i])
 
-    return pd.Series(out).sort_index()
+    return pd.DataFrame(out)
+
+
+def forecast_national(*args, **kwargs) -> pd.Series:
+    """The national daily total of `forecast_series` (same arguments)."""
+    return forecast_series(*args, **kwargs).sum(axis=0).sort_index()
 
 
 # --------------------------------------------------------------------- headline table

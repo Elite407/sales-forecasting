@@ -13,6 +13,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Test window | 338 days, 12 September 2016 to 15 August 2017 |
 | Model | One LightGBM model, Tweedie objective, 31 features, 295 trees |
 | **16 days ahead, 21 rolling forecasts** | **LightGBM MAE 49,626 vs 110,648 for seasonal naive: 55% lower**. Against the stronger 4-week weekday average (86,238): **42% lower**, better in 20 of 21 |
+| **Same test, per store and family** | **LightGBM 15.5% error (WMAPE) vs 17.7% for the 4-week average: 12% lower**, p = 0.02, better in 16 of 21. The average wins for PRODUCE, 15% of sales |
 | Same test, other models | SARIMA 80,323, Prophet 83,107, ARIMA 97,735. LightGBM vs SARIMA: 38% lower, p = 0.0005 |
 | One day ahead | LightGBM MAE 45,016 vs 108,365 for seasonal naive: 58.5% lower (SMAPE 5.0% vs 13.2%) |
 | One 338-day forecast | Prophet 81,464, seasonal naive 104,951, SARIMA 107,762, ARIMA 132,987, LightGBM 194,830 (worst) |
@@ -98,7 +99,11 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### 10. "If you need 14 days ahead, where does yesterday's sales value come from?"
 
-> "Two options. *Recursive:* feed each forecast back in as the next day's input, which is what my 16-day test measures. *Direct:* only use lags of 14 days or more, or train one model per horizon, so no forecast depends on another. Direct avoids the feedback but gives up the most recent sales. I use the recursive one, and I'd test the direct one on the same 21 forecasts."
+> "Two options. *Recursive:* feed each forecast back in as the next day's input, which is what my 16-day test measures. *Direct:* only use lags of 14 days or more, or train one model per horizon, so no forecast depends on another. Direct avoids the feedback but gives up the most recent sales. I tested both on the same 21 forecasts. Per store and family, the recursive model has a 15.5% error and the direct one 16.9%. On training days the average of the two looked best, but on the test year the gain was gone, so I kept the recursive model. Over 338 days the direct one is far better, 61,247 against 194,830, though that is only one forecast."
+
+### 11. "Your 5.9% error is national. How good is one store?"
+
+> "Much less exact: 15.5% per store and product family at 16 days. In the national total, store errors partly cancel out. A 4-week average gets 17.7%, so my lead is 12% there, not 42%. And for fresh produce the simple average is better, so in production I would use it for that family, after testing the choice on training days."
 
 ---
 
@@ -107,6 +112,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Numbers | File |
 | :--- | :--- |
 | Model errors | `reports/rolling_16day_benchmark.csv`, `reports/model_comparison_table.csv`, `reports/horizon_benchmark.csv` |
+| Error per store and family | `reports/store_family_16day_benchmark.csv`, `reports/store_family_16day_breakdown.csv` |
 | Significance tests, bias and intervals | `scripts/compare_multistep_models.py` |
 | Red-team results | `reports/eval_report.json`, `reports/EVAL_AND_SAFETY_REPORT.md` |
 | Why the old claims were withdrawn | `reports/BENCHMARK_CORRECTION.md` |
