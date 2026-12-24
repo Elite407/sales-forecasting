@@ -185,11 +185,11 @@ def prophet_holidays(closures: bool, holidays: bool) -> pd.DataFrame | None:
     return pd.concat(frames, ignore_index=True) if frames else None
 
 
-def fit_prophet(y: pd.Series, mode: str, closures: bool, holidays: bool):
+def fit_prophet(y: pd.Series, mode: str, closures: bool, holidays: bool, yearly: bool = True):
     from prophet import Prophet
     logging.getLogger("prophet").setLevel(logging.WARNING)
     logging.getLogger("cmdstanpy").disabled = True
-    m = Prophet(holidays=prophet_holidays(closures, holidays), yearly_seasonality=True, weekly_seasonality=True,
+    m = Prophet(holidays=prophet_holidays(closures, holidays), yearly_seasonality=yearly, weekly_seasonality=True,
                 seasonality_mode=mode, interval_width=0.95)
     m.fit(pd.DataFrame({"ds": y.index, "y": y.to_numpy()}), seed=42)
     return m
@@ -291,9 +291,9 @@ def load_choice() -> dict:
 
 
 # ------------------------------------------------------------- the chosen models, evaluated
-def fit_chosen(kind: str, y: pd.Series):
+def fit_chosen(kind: str, y: pd.Series, **changes):
     """Fit the selected configuration of `kind` on `y`. Returns (model, forecast function)."""
-    cfg = {k: v for k, v in load_choice()[kind].items() if k != "label"}
+    cfg = {k: v for k, v in load_choice()[kind].items() if k != "label"} | changes
     if kind == "prophet":
         m = fit_prophet(y, **cfg)
         return m, lambda index: forecast_prophet(m, index)

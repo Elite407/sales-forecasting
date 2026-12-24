@@ -57,9 +57,9 @@ def render():
                 line=dict(color="#0F172A", width=2.5)
             ))
         for name, fc, color in [
-            (arima_name, arima_fc, "#64748B"),
-            (sarima_name, sarima_fc, "#10B981"),
-            ("Prophet", prophet_fc, "#8B5CF6"),
+            (arima_name, arima_fc, "#1D4ED8"),
+            (sarima_name, sarima_fc, "#0D9488"),
+            ("Prophet", prophet_fc, "#BE185D"),
         ]:
             if fc is not None:
                 y_col = "predicted" if "predicted" in fc.columns else "yhat"

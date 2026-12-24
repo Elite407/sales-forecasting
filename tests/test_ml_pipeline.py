@@ -186,6 +186,33 @@ def test_caches_are_cleared_when_a_result_file_changes(tmp_path, monkeypatch):
     dl.clear_caches_if_files_changed()  # do not leave the fake table cached for other tests
 
 
+def test_forecast_explorer_shows_every_model_with_the_published_errors():
+    """The national view must show the same errors as the headline table, and every forecast."""
+    from streamlit.testing.v1 import AppTest
+
+    from app.tabs.forecast_explorer import MODELS, error_table, national_forecasts
+
+    errors = error_table(national_forecasts(), list(MODELS)).set_index("Model")["MAE"]
+    published = load_rolling().set_index("Model")["MAE"]
+    for name, row in {"LightGBM": "LightGBM (bottom-up, recursive)", "SARIMA": "SARIMA (1,0,1)(0,1,1)[7]", "Prophet": "Prophet",
+                      "ARIMA": "ARIMA (7,1,0)", "4-week weekday average": "4-week weekday average", "Same day last week": "Seasonal naive"}.items():
+        assert np.isclose(errors[name], published[row], atol=0.02), name
+
+    at = AppTest.from_file(os.path.join(REPO_ROOT, "app", "app.py"), default_timeout=120).run()
+    # Store 6 has no classical forecast for family 1: the page says so, and the models are back for the next product.
+    for family, rows in ((1, 3), (12, len(MODELS))):
+        at.selectbox(key="explore_store").set_value(6)
+        at.selectbox(key="explore_family").set_value(family).run()
+        assert not at.exception, [e.value for e in at.exception]
+        assert set(at.multiselect(key="store_models").value) == set(MODELS)
+        table = next(d.value for d in at.dataframe if "Error, % of sales" in d.value.columns)
+        assert len(table) == rows
+        assert any("No forecast from SARIMA, Prophet, ARIMA" in i.value for i in at.info) == (rows == 3)
+    at.radio(key="explore_level").set_value("All stores together").run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert set(at.multiselect(key="national_models").value) == set(MODELS)
+
+
 def test_headline_table_includes_the_stronger_baseline():
     """Repeating one week is easy to beat. A 4-week average is not, and it must stay in the table."""
     import sys

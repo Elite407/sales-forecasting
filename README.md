@@ -84,7 +84,10 @@ Key metrics, how the bottom-up aggregation works, and the outside events that di
 ---
 
 ### Tab 2: Granular Forecast Explorer
-Interactive slice inspector for any of the 1,782 store $\times$ product family pairs. Includes date-range filtering, slice-level MAE/RMSE calculation, and Plotly curve comparisons.
+Every model's forecasts against actual sales in one chart: LightGBM, SARIMA, Prophet, ARIMA, the 4-week weekday average and the same day last week. Pick the models and dates, compare their errors in the table, and download the forecasts.
+
+- **One store and product:** any of the 1,782 store $\times$ product family pairs. LightGBM, ARIMA and SARIMA forecast one day ahead. Prophet does not use recent sales, so its line is one forecast made before the first day shown. The classical models keep the orders chosen on national sales and are fitted again for each pair (`scripts/store_level_forecasts.py`). Over all pairs and the 30 days shown, the total error as a share of sales is 12.9% for LightGBM, 13.0% for SARIMA, 15.0% for ARIMA, 15.3% for the 4-week average, 17.4% for Prophet and 18.2% for the same day last week. So one day ahead, LightGBM and SARIMA are practically tied. Two pairs with almost no sales history have no forecast from some models, and the page says so.
+- **All stores together:** the rolling 16-day forecasts behind the headline table.
 
 ![Tab 1 — Forecast Explorer](assets/dashboard_forecast_explorer.png)
 
@@ -307,7 +310,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **64 / 64 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **67 / 67 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 32 harmless questions that use risky words, and 36 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists). On fresh wordings: 10 of 15 attacks blocked, 0 of 16 harmless questions blocked |
