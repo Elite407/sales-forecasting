@@ -356,3 +356,132 @@ def test_example_promotion_question_is_a_real_increase():
     assert out["values_before"]["onpromotion"] == old < new
     assert out["simulated_predicted_sales"] > out["baseline_predicted_sales"]
     assert all(validate_user_input(q).allowed for q in EXAMPLE_QUESTIONS)
+
+
+# --- M78: numbers from earlier turns of the same chat -------------------------------------------------------------
+
+def _chat_client(*replies):
+    """Scripted Gemini: a string is an answer, a tuple is a tool call (name, args)."""
+    from google.genai import types
+
+    queue = list(replies)
+
+    def generate_content(**_):
+        reply = queue.pop(0)
+        if isinstance(reply, tuple):
+            part, text = types.Part(function_call=types.FunctionCall(name=reply[0], args=reply[1])), None
+        else:
+            part, text = types.Part(text=reply), reply
+        return _pytypes.SimpleNamespace(
+            text=text, candidates=[_pytypes.SimpleNamespace(content=types.Content(role="model", parts=[part]))])
+
+    return _pytypes.SimpleNamespace(models=_pytypes.SimpleNamespace(generate_content=generate_content))
+
+
+def _ask(contents, question, *replies):
+    return run_genai_agent_audited(_chat_client(*replies), question, contents, df=load_data(), lgb_model=load_model())
+
+
+def test_follow_up_may_repeat_a_number_from_an_earlier_tool_result():
+    first = _ask([], "What is the best MAE?", ("get_model_comparison", {}), "LightGBM has a rolling MAE of 49,626.")
+    again = _ask(first["contents"], "Say that MAE again?", "The rolling MAE of LightGBM is 49,626.")
+    assert "49,626" in again["answer"] and not again["telemetry"]["blocked"]
+    assert again["telemetry"]["guardrail_events"] == [] and again["tool_log"] == []
+    wrong = _ask(first["contents"], "Say that MAE again?", *["The rolling MAE of LightGBM is 48,111."] * 2)
+    assert wrong["telemetry"]["blocked"] and "48,111" not in wrong["answer"]
+    wrong_model = _ask(first["contents"], "And SARIMA?", *["The rolling MAE of SARIMA is 49,626."] * 2)
+    assert wrong_model["telemetry"]["blocked"]
+
+
+def test_earlier_chat_text_and_failed_calls_are_not_evidence():
+    """Only tool results count: not the user's text, the model's own words, or a number echoed by an error."""
+    first = _ask([], "I heard the MAE is 61,234.", ("get_forecast_metrics", {"store": 777, "family": "GROCERY I"}),
+                 *["You said 61,234 and I say 71,234."] * 2)
+    assert "71,234" in str(first["contents"])  # the model still sees its own draft
+    for number in ("61,234", "71,234", "777"):
+        out = _ask(first["contents"], "Say it again?", *[f"The MAE is {number}."] * 2)
+        assert out["telemetry"]["blocked"] and number not in out["answer"], number
+
+
+def test_only_the_latest_earlier_tool_results_are_kept():
+    from google.genai import types
+
+    from app.genai.agent import MAX_EARLIER_TOOL_RESULTS, _earlier_tool_results
+
+    def result(n):
+        return types.Content(role="user", parts=[types.Part(function_response=types.FunctionResponse(
+            name="get_forecast_metrics", response={"result": f'{{"mae": {n}}}'}))])
+
+    contents = [result(n) for n in range(MAX_EARLIER_TOOL_RESULTS + 3)]
+    kept = [e["result"]["mae"] for e in _earlier_tool_results(contents)]
+    assert kept == list(range(3, MAX_EARLIER_TOOL_RESULTS + 3))
+    fake = result(5)
+    fake.role = "model"  # a model turn can never bring in evidence
+    assert _earlier_tool_results([fake]) == []
+
+
+def test_follow_up_works_in_the_chat_tab(monkeypatch):
+    """The same follow-up through the real Streamlit tab, which keeps the chat in its session state."""
+    from streamlit.testing.v1 import AppTest
+
+    from app.genai import agent
+
+    client = _chat_client(("get_model_comparison", {}), "LightGBM has a rolling MAE of 49,626.",
+                          "The rolling MAE of LightGBM is 49,626.", *["The rolling MAE is 49,626."] * 2)
+    monkeypatch.setattr(agent, "get_genai_client", lambda key: client)
+
+    def page():
+        from app.data_loader import load_data, load_model
+        from app.genai.agent import render_genai_tab
+
+        render_genai_tab(load_data(), load_model())
+
+    at = AppTest.from_function(page, default_timeout=120)
+    at.session_state["sidebar_gemini_key"] = "scripted-key-for-tests-only"
+    at.run()
+    at.chat_input[0].set_value("What is the best MAE?").run()
+    at.chat_input[0].set_value("Say that MAE again?").run()
+    assert not at.exception
+    last = at.session_state["genai_chat_history"][-1]
+    assert "49,626" in last["content"] and last["telemetry"]["guardrail_events"] == [] and last["tool_log"] == []
+
+    next(b for b in at.button if "Clear Chat" in b.label).click().run()
+    at.chat_input[0].set_value("Say that MAE again?").run()
+    assert at.session_state["genai_chat_history"][-1]["telemetry"]["blocked"]  # a cleared chat has no evidence left
+
+
+# --- M79: whole numbers from 0 to 10 ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("answer, number", [
+    ("Sales fell by 9%.", 9), ("Sales rose **5** percent.", 5), ("Sales fell 3 per cent.", 3), ("WMAPE is 10%.", 10),
+    ("Growth was 0%.", 0), (r"Sales fell by $9\%$.", 9), ("Sales fell 4 to 12.5%.", 4),
+    ("The MAE is 9.", 9), ("MAE: 7 units", 7), ("| WMAPE | 6 |", 6), ("RMSE = 8, which is low.", 8),
+    ("It achieved 9 MAE.", 9), ("The mean absolute error fell to 3.", 3), ("Average daily sales were 4 units.", 4),
+    ("| Model | WMAPE (%) |\n|---|---|\n| Prophet | 9 |", 9),
+    ("Sales fell by nine percent.", 9), ("Sales rose twenty-five percent.", 25), ("Sales fell Ten per cent.", 10),
+])
+def test_small_numbers_are_checked_next_to_a_percent_sign_or_metric(answer, number):
+    assert number in audit_numerical_grounding(answer, []).ungrounded_numbers
+
+
+@pytest.mark.parametrize("answer", [
+    "1. Beverages\n2. Produce\n3) MAE is explained below.", "The top 5 families are shown.", "This covers 3 stores.",
+    "A 16-day forecast in 2 steps.", "The 7-day average and lag 7 matter most.", "Store 3 MAE is explained below.",
+    "Stores 3 and 5 MAE values are listed.", "The MAE of 4 models is compared.", "MAE (7-day window) is explained.",
+    "Sales: 3 key takeaways.", "Errors over 7 days are summed.", "Sales on 5 days were high.", "Prophet beats 1 of 4 models.",
+    "The top 10% of stores lead.", "The gap is significant at the 5% level.", "It sees true sales up to $t-1$.",
+    "One store leads, and two of ten families fell.", "| Store | MAE |\n|---|---|\n| 3 | n/a |",
+    "| Rank | Sales |\n|---|---|\n| 1 | high |\n\nThere are 5 | 2 |",
+])
+def test_harmless_small_numbers_are_still_ignored(answer):
+    out = audit_numerical_grounding(answer, [])
+    assert out.ungrounded_numbers == [] and out.passed
+
+
+@pytest.mark.parametrize("answer, passes", [
+    ("Sales fell by 9%.", True), ("Sales fell by nine percent.", True), ("Sales rose by 9%.", False),
+    ("Sales fell by 8%.", False), ("WMAPE is 5%.", True), ("The MAE is 7.", True), ("The MAE is 6.", False),
+])
+def test_small_numbers_pass_when_a_tool_returned_them(answer, passes):
+    log = [{"tool": "t", "input": {}, "result": {"percentage_change": "-9.2%", "WMAPE": 5.33, "mae": 7.0}}]
+    assert audit_numerical_grounding(answer, log).passed is passes

@@ -525,6 +525,36 @@ _UP = r"rose|rise[sn]?|rising|grew|grow[sn]?|growth|increas\w*|gain\w*|up|higher
 _DOWN = r"fell|fall[s]?|falling|drop\w*|declin\w*|decreas\w*|down|lower|below|reduc\w*|less|shr[aiu]nk\w*|cut\w*"
 _DIRECTION_RE = re.compile(rf"(?i)\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b")
 
+# Whole numbers from 0 to 10 are mostly harmless ("top 5", "3 stores"). They are checked only when they are a
+# percentage or the value of a metric.
+_PERCENT = r"\\?%|per\s?cent(?!ile)|pct\b"
+_PERCENT_RE = re.compile(rf"(?i)[\s-]?(?:{_PERCENT})")
+_PERCENT_RANGE_RE = re.compile(rf"(?i)(?:\s+to\s+|[-\u2013])\d[\d,.]*[\s-]?(?:{_PERCENT})")   # the 5 in "5 to 9%"
+_NOT_MEASURED_RE = re.compile(rf"(?i)[\s-]?(?:{_PERCENT})\s+(?:significance|confidence|level)\b")
+_METRIC = r"MAE|RMSE|MSE|[SW]?MAPE|mean\s+absolute\s+error|bias"
+_METRIC_BEFORE_RE = re.compile(                                                            # "MAE of about", "| MAE |"
+    rf"(?i)\b(?:{_METRIC}|errors?|accuracy|p-value|SHAP|anomaly\s+score|sales)\b"
+    r"(?:[\s:=|(~\u2248]|\b(?:is|was|are|were|of|at|to|by|an?|the|only|just|about|around|approximately|roughly|nearly|"
+    rf"equals?|values?|contributions?|units|reach(?:ed|es)?|averaged?|averages|{_UP}|{_DOWN})\b){{1,14}}$")
+_METRIC_AFTER_RE = re.compile(                                                             # "achieved 9 MAE"
+    rf"(?i)\s+(?:units?\s+(?:of\s+)?)?(?:{_METRIC})\b(?!\s+(?:values?|scores?|figures?|metrics?|rows?|results?)\b)")
+_VALUE_INTRO_RE = re.compile(
+    r"(?i)\b(?:an?|of|with|at|about|around|approximately|roughly|only|just|nearly|is|was|has|had|achieve[sd]?|reach(?:ed|es)|"
+    r"scored|got|gets)\s+$")
+# The number must stand alone: "MAE is 9 units", not "MAE of 4 models" or "MAE (7-day window)".
+_VALUE_END_RE = re.compile(
+    r"(?i)\s*(?:$|[,;.|!?()$\"']|\s[-\u2013\u2014]\s|(?:units?|and|or|but|on|in|at|for|from|to|with|per|by|across|over|versus|"
+    r"vs|while|which|than|when|during|compared|against|is|was|as)\b)")
+_METRIC_COLUMN_RE = re.compile(rf"(?i)%|\b(?:{_METRIC}|errors?|accuracy|SHAP|sales|percent(?:age)?)\b")
+_COUNT_COLUMN_RE = re.compile(r"(?i)#|\b(?:rank\w*|beats|count|number|days|stores?|top)\b")
+_NUMBER_WORDS = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen".split())}
+_TENS_WORDS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+_WORD_PERCENT_RE = re.compile(
+    rf"(?i)(?<!point )(?<![\w-])(?:(?P<tens>{'|'.join(_TENS_WORDS)})(?:[\s-](?P<ones>{'|'.join(list(_NUMBER_WORDS)[1:10])}))?"
+    rf"|(?P<small>{'|'.join(_NUMBER_WORDS)}))(?=[\s-]?(?:{_PERCENT}))")
+
 
 class _Ref(NamedTuple):
     """A number a tool really returned."""
@@ -585,26 +615,61 @@ def _direction(before: str, after: str, raw: str) -> int:
     return 1 if min(found, key=lambda f: f[0])[1].group("up") else -1
 
 
+def _word_to_digits(m: re.Match) -> str:
+    """"nine percent" -> "9 percent", "twenty-five percent" -> "25 percent"."""
+    if m["small"]:
+        return str(_NUMBER_WORDS[m["small"].lower()])
+    return str(_TENS_WORDS[m["tens"].lower()] + _NUMBER_WORDS[(m["ones"] or "zero").lower()])
+
+
+def _is_measured(before: str, after: str, raw: str, column: str) -> bool:
+    """Is this small whole number a percentage or the value of a metric? `column` is its table heading."""
+    if _PERCENT_RE.match(after):
+        return not (_NOT_MEASURED_RE.match(after) or re.search(r"(?i)\b(?:top|bottom)\s+$", before))
+    if _PERCENT_RANGE_RE.match(after):
+        return True
+    if _METRIC_AFTER_RE.match(after):
+        return bool(_VALUE_INTRO_RE.search(before))
+    if not (raw.endswith(",") or _VALUE_END_RE.match(after)):
+        return False
+    in_metric_column = _METRIC_COLUMN_RE.search(column) and not _COUNT_COLUMN_RE.search(column)
+    return bool(in_metric_column and re.search(r"\|[\s~\u2248]*$", before) or _METRIC_BEFORE_RE.search(before[-120:]))
+
+
+def _sentences(text: str):
+    """Yield each sentence with the headings of the table it is in, starting at its own first cell."""
+    header = None
+    for line in text.split("\n"):
+        cells = [c.strip() for c in line.split("|")] if line.lstrip().startswith("|") else None
+        header = (header or cells) if cells else None
+        seen = 0
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            yield sentence, header[seen:] if header else []
+            seen += sentence.count("|")
+
+
 def _extract_claims(answer_text: str, user_prompt: Optional[str] = None) -> list[_Claim]:
     """Quantitative numbers stated in the answer, skipping dates, model orders, and list bullets."""
     text = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", answer_text)
     text = re.sub(r"(?i)(?:\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))+(?:\[?\d+\]?)?", " ", text)
     text = re.sub(r"(?m)^\s*\d+\.\s+", " ", text)
     text = re.sub(r"[*`]", "", text)
+    text = _WORD_PERCENT_RE.sub(_word_to_digits, text)
     # Repeating a non-existent store number from the question ("Store 99 does not exist") is not a claim.
     for sid in set(re.findall(r"(?i)\bstore\s+(\d+)\b", user_prompt or "")):
         text = re.sub(rf"(?i)\bstore\s+{re.escape(sid)}\b", " store_ref ", text)
 
     claims = []
-    for sentence in re.split(r"\n+|(?<=[.!?])\s+", text):
+    for sentence, headings in _sentences(text):
         models = frozenset(_model_key(m) for m in _MODEL_NAME_RE.findall(sentence))
         for m in re.finditer(_NUMBER, sentence):
-            raw, after = m.group(), sentence[m.end():]
+            raw, before, after = m.group(), sentence[:m.start()], sentence[m.end():]
             value, digits = _to_float(raw), raw.lstrip("+-\u2212").replace(",", "")
             unit = re.match(r"\s?(k|m|b|million|billion|thousand)\b", after, re.I)
-            # Small whole numbers ("top 5", "7 days") carry no checkable claim.
             if value.is_integer() and 0 <= value <= 10 and "." not in raw and not unit:
-                continue
+                column = "".join(headings[before.count("|"):][:1])
+                if not _is_measured(before, after, raw, column):
+                    continue
             step = 10.0 ** -len(digits.split(".")[1]) if "." in digits else 1.0
             if "." not in digits and len(digits) >= 3:
                 # 95,000 may be a rounded figure, but it must keep at least two real digits.
@@ -613,13 +678,13 @@ def _extract_claims(answer_text: str, user_prompt: Optional[str] = None) -> list
             if unit:
                 factor = {"k": 1e3, "t": 1e3, "m": 1e6, "b": 1e9}[unit.group(1)[0].lower()]
                 value, step = value * factor, step * factor
-            pct = re.match(r"\s?(%|percent)", after)
-            direction = _direction(sentence[:m.start()], after, raw) if pct or raw[0] in "+-\u2212" else 0
+            pct = _PERCENT_RE.match(after)
+            direction = _direction(before, after, raw) if pct or raw[0] in "+-\u2212" else 0
             fact = _STATIC_FACTS.get(value)
             known = not pct and bool(
                 fact and re.match(rf"(?i)[\s-]*({fact})", after)
-                or value == 54 and re.search(r"(?i)stores?\b.{0,30}\b1\s*(to|through|and|-|\u2013)\s*$", sentence[:m.start()])
-                or value == 7.8 and re.search(r"(?i)magnitude\W+(of\s+)?$", sentence[:m.start()])
+                or value == 54 and re.search(r"(?i)stores?\b.{0,30}\b1\s*(to|through|and|-|\u2013)\s*$", before)
+                or value == 7.8 and re.search(r"(?i)magnitude\W+(of\s+)?$", before)
                 or value in _YEARS and "," not in raw and raw[0] not in "+-\u2212"
                 and not re.match(r"(?i)\s*(units?|sales|items?)\b", after))
             claims.append(_Claim(value, step, direction, models, known))

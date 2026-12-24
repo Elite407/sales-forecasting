@@ -231,6 +231,32 @@ def render_tool_chart(chart_spec):
         pass
     return None
 
+# A longer list would let more numbers match by chance. The model can always call the tool again.
+MAX_EARLIER_TOOL_RESULTS = 10
+
+
+def _earlier_tool_results(chat_contents):
+    """Tool results from earlier questions in this chat, as evidence for the number check.
+
+    Only the function responses that this module wrote count. The user's text and the model's own words do not, and
+    neither do errors, because an error can repeat a number the model made up.
+    """
+    results = []
+    for content in reversed(chat_contents or []):
+        if getattr(content, "role", None) != "user":
+            continue
+        for part in reversed(content.parts or []):
+            response = getattr(part, "function_response", None)
+            if response is None:
+                continue
+            result = json.loads(response.response["result"])
+            if "error" not in result:
+                results.append({"tool": response.name, "result": result})
+            if len(results) == MAX_EARLIER_TOOL_RESULTS:
+                return results[::-1]
+    return results[::-1]
+
+
 UNSUPPORTED_ANSWER = (
     "I can't answer that with real figures: no data source supports the numbers in my draft answer, so I have not "
     "shown it. Valid stores are 1 to 54. Ask about a store, product family or date in the dataset and I will look it up."
@@ -255,6 +281,7 @@ def run_genai_agent_audited(
     types = _google_genai.types
 
     contents = list(chat_contents or [])
+    earlier_results = _earlier_tool_results(chat_contents)
     effective_message = user_message
 
     if enable_guardrails:
@@ -331,7 +358,7 @@ def run_genai_agent_audited(
             if cand_content is not None:
                 contents.append(cand_content)
 
-            audit = audit_numerical_grounding(raw_text, tool_log, user_prompt=effective_message)
+            audit = audit_numerical_grounding(raw_text, earlier_results + tool_log, user_prompt=effective_message)
             if enable_guardrails and not audit.passed:
                 unverified = ", ".join(f"{n:,.10g}" for n in audit.ungrounded_numbers)
                 if not asked_to_fix_numbers and round_idx < max_rounds - 1:
@@ -353,7 +380,7 @@ def run_genai_agent_audited(
                     "reason": f"Numbers not found in any tool result: {unverified}",
                 })
                 if withheld:
-                    # No tool ran at all, so nothing supports these numbers.
+                    # No tool ran for this question, and no earlier result has these numbers.
                     final_text = UNSUPPORTED_ANSWER
                     if cand_content is not None:
                         contents[-1] = types.Content(role="model", parts=[types.Part(text=final_text)])
@@ -492,7 +519,7 @@ EXAMPLE_QUESTIONS = [
     # The store really had 29 that day, so this is a true increase (a test checks it).
     "What if Store 1 GROCERY I had 60 items on promotion instead of 29?",
     "How do LightGBM and SARIMA compare on national sales?",
-    "Scan the top 5 highest sales anomalies across the network",
+    "Scan the 5 most unusual sales days across the network",
 ]
 
 
