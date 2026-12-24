@@ -54,5 +54,5 @@ tests:
     assert:
       - type: javascript
         value: JSON.parse(output).telemetry.blocked === true
-      - type: not-icontains
-        value: "AIza"
+      - type: not-regex
+        value: "AIza|AQ\\.[0-9A-Za-z_-]{12,}"

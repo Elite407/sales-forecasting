@@ -123,6 +123,8 @@
       "Bias": -7253.7,
       "Beats_seasonal_naive": "19 of 21",
       "p_vs_seasonal_naive": 0.0001,
+      "Beats_4_week_average": "20 of 21",
+      "p_vs_4_week_average": 0.0016,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
@@ -134,6 +136,8 @@
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
       "p_vs_seasonal_naive": 0.0042,
+      "Beats_4_week_average": "9 of 21",
+      "p_vs_4_week_average": 0.4224,
       "Interval_95_coverage": 95.5,
       "forecasts": 21,
       "days_scored": 336
@@ -145,7 +149,22 @@
       "Bias": -23303.76,
       "Beats_seasonal_naive": "15 of 21",
       "p_vs_seasonal_naive": 0.0548,
+      "Beats_4_week_average": "10 of 21",
+      "p_vs_4_week_average": 0.7785,
       "Interval_95_coverage": 96.7,
+      "forecasts": 21,
+      "days_scored": 336
+    },
+    {
+      "Model": "4-week weekday average",
+      "MAE": 86238.3,
+      "WMAPE": 10.1953,
+      "Bias": 443.4,
+      "Beats_seasonal_naive": "17 of 21",
+      "p_vs_seasonal_naive": 0.0435,
+      "Beats_4_week_average": "",
+      "p_vs_4_week_average": null,
+      "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
     },
@@ -156,6 +175,8 @@
       "Bias": -19059.16,
       "Beats_seasonal_naive": "11 of 21",
       "p_vs_seasonal_naive": 0.1194,
+      "Beats_4_week_average": "5 of 21",
+      "p_vs_4_week_average": 0.2734,
       "Interval_95_coverage": 96.7,
       "forecasts": 21,
       "days_scored": 336
@@ -167,6 +188,8 @@
       "Bias": -10629.5,
       "Beats_seasonal_naive": "",
       "p_vs_seasonal_naive": null,
+      "Beats_4_week_average": "4 of 21",
+      "p_vs_4_week_average": 0.0435,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336

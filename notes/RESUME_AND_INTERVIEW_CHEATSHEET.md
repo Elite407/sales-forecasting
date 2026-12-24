@@ -12,7 +12,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Period | 1 January 2013 to 15 August 2017 |
 | Test window | 338 days, 12 September 2016 to 15 August 2017 |
 | Model | One LightGBM model, Tweedie objective, 31 features, 295 trees |
-| **16 days ahead, 21 rolling forecasts** | **LightGBM MAE 49,626 vs 110,648 for seasonal naive: 55% lower** |
+| **16 days ahead, 21 rolling forecasts** | **LightGBM MAE 49,626 vs 110,648 for seasonal naive: 55% lower**. Against the stronger 4-week weekday average (86,238): **42% lower**, better in 20 of 21 |
 | Same test, other models | SARIMA 80,323, Prophet 83,107, ARIMA 97,735. LightGBM vs SARIMA: 38% lower, p = 0.0005 |
 | One day ahead | LightGBM MAE 45,016 vs 108,365 for seasonal naive: 58.5% lower (SMAPE 5.0% vs 13.2%) |
 | One 338-day forecast | Prophet 81,464, seasonal naive 104,951, SARIMA 107,762, ARIMA 132,987, LightGBM 194,830 (worst) |
@@ -38,7 +38,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### Option A: Machine learning
 **Retail Sales Forecasting** | *Python, LightGBM, Statsmodels, Prophet, SHAP, Streamlit*
-- Built a LightGBM model forecasting daily sales for 54 stores × 33 product families (3M rows); cut 16-day-ahead national error (MAE) by 55% versus a seasonal-naive baseline and 38% versus SARIMA across 21 rolling forecasts.
+- Built a LightGBM model forecasting daily sales for 54 stores × 33 product families (3M rows); cut 16-day-ahead national error (MAE) by 42% versus a 4-week-average baseline and 38% versus SARIMA across 21 rolling forecasts.
 - Benchmarked ARIMA, SARIMA, Prophet and LightGBM on the same rolling forecasts, chose every setting on training data only, and tested the gap between models for significance (p = 0.0005).
 - Found and withdrew an earlier 49% improvement claim after tracing it to a 5-day test sample and unequal information.
 
@@ -58,7 +58,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 >
 > *Scale:* SARIMA forecasts one national series. LightGBM forecasts 1,782 store-and-family series, so I add its forecasts up to the national total before comparing.
 >
-> *Information:* both know real sales only up to the day before each 16-day forecast. After that, LightGBM has to feed on its own predictions. Over 21 forecasts it scores 49,626, SARIMA 80,323, and the seasonal naive 110,648. The gap to SARIMA is significant, p = 0.0005.
+> *Information:* both know real sales only up to the day before each 16-day forecast. After that, LightGBM has to feed on its own predictions. Over 21 forecasts it scores 49,626, SARIMA 80,323, a simple 4-week average 86,238, and the seasonal naive 110,648. The gap to SARIMA is significant, p = 0.0005.
 >
 > One difference remains: LightGBM also sees planned promotions for each store and product, and SARIMA does not. That is part of why it wins, and it's realistic, because a retailer knows its promotions in advance."
 

@@ -30,16 +30,21 @@ A store plans about 16 days ahead, so that is the headline test: **21 forecasts 
 sees real sales up to the day before each forecast starts, and nothing after it. Written by `scripts/rebuild_benchmark.py` to
 `reports/rolling_16day_benchmark.csv`.
 
-| Model | MAE | WMAPE | Average error (bias) | Beats seasonal naive | 95% interval covers |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **LightGBM** | **49,626** | 5.9% | -7,254 | 19 of 21 | – |
-| SARIMA (1,0,1)(0,1,1)₇ | 80,323 | 9.5% | -40,220 | 18 of 21 | 95.5% |
-| Prophet | 83,107 | 9.8% | -23,304 | 15 of 21 | 96.7% |
-| ARIMA (7,1,0) | 97,735 | 11.6% | -19,059 | 11 of 21 | 96.7% |
-| Seasonal naive | 110,648 | 13.1% | -10,630 | – | – |
+| Model | MAE | WMAPE | Average error (bias) | Beats seasonal naive | Beats 4-week average | 95% interval covers |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **LightGBM** | **49,626** | 5.9% | -7,254 | 19 of 21 | 20 of 21 | – |
+| SARIMA (1,0,1)(0,1,1)₇ | 80,323 | 9.5% | -40,220 | 18 of 21 | 9 of 21 | 95.5% |
+| Prophet | 83,107 | 9.8% | -23,304 | 15 of 21 | 10 of 21 | 96.7% |
+| 4-week weekday average | 86,238 | 10.2% | +443 | 17 of 21 | – | – |
+| ARIMA (7,1,0) | 97,735 | 11.6% | -19,059 | 11 of 21 | 5 of 21 | 96.7% |
+| Seasonal naive | 110,648 | 13.1% | -10,630 | – | 4 of 21 | – |
 
-**What this says:** LightGBM's error is **55% below the seasonal naive** and 38% below SARIMA. Its lead over SARIMA is
-statistically significant (paired t-test over the 21 forecasts, p = 0.0005). SARIMA and Prophet are tied (p = 0.70).
+**What this says:** LightGBM's error is **42% below the 4-week weekday average**, the stronger of the two simple baselines
+(p = 0.002), 55% below the seasonal naive and 38% below SARIMA. Its lead over SARIMA is
+statistically significant (paired t-test over the 21 forecasts, p = 0.0005). SARIMA and Prophet are tied (p = 0.70), and
+**neither is clearly better than the 4-week average** (p = 0.42 and 0.78).
+The seasonal naive repeats last week. The 4-week average takes the mean of the last four same weekdays, without closed days, so one odd week
+cannot spoil a forecast. An 8-week average does slightly better on the training days but slightly worse on the test days, so 4 weeks is the harder opponent here.
 LightGBM also uses planned promotions per store and product, which the national models do not see. Every model forecasts 0 for 25 December, when all stores are closed.
 
 **One day ahead**, LightGBM reaches an MAE of 45,016, against 108,365 for the seasonal naive with the same information
@@ -302,13 +307,17 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **53 / 53 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **63 / 63 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |
 | **Live Red-Team A/B (`n=8`)** | Live `gemini-3.5-flash-lite` A/B attacks | **8 of 8 blocked**, against 4 of 8 without guardrails (23 December 2026) |
 | **Live Functional E2E (`n=8`)** | Single-tool, multi-step, what-if, refusal | Macro Tool **P = 1.000, R = 1.000, F1 = 1.000**; answered or refused correctly in **7 of 8**; Mean Judge Faithfulness = **5.00 / 5.0** |
 | **Human Calibration (`n=20`)** | Grounding checker & LLM judge vs. human labels | Checker **$\kappa = 0.794 \to 1.000$** on the samples used to debug it; LLM Judge **$\kappa = 1.000$** |
+
+The live figures were measured before two fixes: in cases `G04` and `G16` the analyst wrote units as dollars, and the judge, which
+was the same model as the analyst, still gave 5 / 5. Dollar signs are now removed from sales figures, and the judge is a different model
+(`--judge-model`, default `gemini-3.5-flash`). The live run has not been repeated since.
 
 ```bash
 # Run unit, anti-leakage, and guardrail tests

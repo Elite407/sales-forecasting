@@ -35,13 +35,13 @@ This card describes the LightGBM model shipped in `models/lgbm_model.pkl` and `m
 
 National daily totals. The headline is 21 rolling 16-day forecasts, where every model knows the same past sales (`reports/rolling_16day_benchmark.csv`).
 
-| Setting | LightGBM MAE | Seasonal naive MAE | Best other model |
-| :--- | ---: | ---: | ---: |
-| **16 days ahead, rolling** | **49,626** (WMAPE 5.9%) | 110,648 | 80,323 (SARIMA) |
-| One day ahead (sees sales up to yesterday) | 45,016 (WMAPE 5.3%) | 108,365 | not tested |
-| One 338-day forecast | 194,830 (WMAPE 23.0%) | 104,951 | 81,464 (Prophet) |
+| Setting | LightGBM MAE | Seasonal naive MAE | 4-week weekday average MAE | Best other model |
+| :--- | ---: | ---: | ---: | ---: |
+| **16 days ahead, rolling** | **49,626** (WMAPE 5.9%) | 110,648 | 86,238 | 80,323 (SARIMA) |
+| One day ahead (sees sales up to yesterday) | 45,016 (WMAPE 5.3%) | 108,365 | not tested | not tested |
+| One 338-day forecast | 194,830 (WMAPE 23.0%) | 104,951 | not tested | 81,464 (Prophet) |
 
-*   Over 16 days, the error is 55% below the seasonal naive and 38% below SARIMA (p = 0.0005). LightGBM also uses planned promotions, which SARIMA does not see.
+*   Over 16 days, the error is 42% below the 4-week weekday average (better in 20 of 21 forecasts), 55% below the seasonal naive and 38% below SARIMA (p = 0.0005). LightGBM also uses planned promotions, which SARIMA does not see.
 *   Per store and family, one-day-ahead WMAPE over the last 30 test days is 12.9%. The national figure for the same days is 4.9%.
 *   In the first 28 days after a launch, one-day-ahead WMAPE is 15.6%. For series older than a year it is 13.7%.
 

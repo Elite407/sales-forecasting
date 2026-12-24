@@ -173,8 +173,26 @@ SHAP_SCALE_NOTE = (
     "forecast by. Never report a SHAP value as units sold."
 )
 
+# Sent with every sales figure: without it the model wrote "$7,867.20" for 7,867.2 units.
+SALES_UNIT = "units sold (not dollars; the dataset has no prices or revenue)"
+
 
 def build_tools_dict(df, model):
+    def _window():
+        return f"{df['date'].min():%Y-%m-%d} to {df['date'].max():%Y-%m-%d}"
+
+    def _dates_used(used, start=None, end=None):
+        """The dates behind a result, and a note when the user asked for days that are not loaded."""
+        info = {"dates_used": f"{used['date'].min():%Y-%m-%d} to {used['date'].max():%Y-%m-%d}"}
+        if (start and pd.to_datetime(start) < df["date"].min()) or (end and pd.to_datetime(end) > df["date"].max()):
+            info["note"] = (f"The loaded data only covers {_window()}. This result uses {info['dates_used']}, "
+                            "not the full range that was asked for.")
+        return info
+
+    def _avg_daily(groups):
+        """Total sales per calendar day. A plain mean would divide by rows (one per store and family), not by days."""
+        return groups["sales"].sum() / groups["date"].nunique()
+
     def _tool_get_model_comparison(**_):
         try:
             comp = load_comparison()
@@ -183,12 +201,15 @@ def build_tools_dict(df, model):
             # Try to attach Prophet summary metadata if available
             prophet_meta = load_json_artifact(PROPHET_SUMMARY_PATH)
             return {
+                "unit": f"MAE, RMSE and Bias are in {SALES_UNIT}",
                 "rolling_16_day_table": load_rolling().astype(object).where(load_rolling().notna(), None).to_dict(orient="records"),
                 "best_16_day": {
                     "model": bench["rolling_16_day"]["model"],
                     "mae": round(bench["rolling_16_day"]["mae"], 2),
                     "seasonal_naive_mae": round(bench["rolling_16_day"]["seasonal_naive_mae"], 2),
                     "change_vs_seasonal_naive": f"{bench['rolling_16_day']['change_vs_naive_pct']:.1f}%",
+                    "four_week_average_mae": round(bench["rolling_16_day"]["four_week_average_mae"], 2),
+                    "change_vs_four_week_average": f"{bench['rolling_16_day']['change_vs_average_pct']:.1f}%",
                 },
                 "comparison_table": records,
                 **{
@@ -270,6 +291,7 @@ def build_tools_dict(df, model):
             "store": int(store) if store is not None else None,
             "family": FAMILY_NAMES.get(fam_code, fam_code),
             "date": target_date_str,
+            "unit": SALES_UNIT,
             "actual_sales": float(row["sales"]),
             "predicted_sales": round(float(model.predict(X_row_df)[0]), 1),
             "scale_note": SHAP_SCALE_NOTE,
@@ -306,6 +328,8 @@ def build_tools_dict(df, model):
                 "sales": round(float(r["sales"]), 1),
             })
         return {
+            "unit": SALES_UNIT,
+            "dates_searched": _window(),
             "anomaly_count": int(len(subset)),
             "sample_anomalies": records,
         }
@@ -340,6 +364,7 @@ def build_tools_dict(df, model):
         return {
             "store": int(store),
             "family": FAMILY_NAMES.get(fam_code, fam_code),
+            "unit": SALES_UNIT,
             "mae": round(mae, 2),
             "rmse": round(rmse, 2),
             "avg_daily_sales": round(avg_sales, 2),
@@ -394,7 +419,7 @@ def build_tools_dict(df, model):
             data = data[data["is_weekend"] == 1]
 
         if data.empty:
-            return {"error": "No records matched the filter criteria in the loaded evaluation window."}
+            return {"error": f"No records matched the filters. The loaded data only covers {_window()}."}
 
         valid_group_by = group_by if group_by in ["family", "store_nbr", "city", "day_of_week", "date"] else "family"
         
@@ -403,9 +428,7 @@ def build_tools_dict(df, model):
         if valid_group_by == "family":
             grouped = data.groupby("family").agg(
                 total_sales=("sales", "sum"),
-                avg_daily=("sales", "mean"),
-                rows=("sales", "count")
-            ).sort_values("total_sales", ascending=False).head(top_n).reset_index()
+            ).assign(avg_daily=_avg_daily(data.groupby("family"))).sort_values("total_sales", ascending=False).head(top_n).reset_index()
             grouped["name"] = grouped["family"].map(lambda c: FAMILY_NAMES.get(c, f"Family {c}"))
             results = [
                 {"name": r["name"], "total_sales": round(float(r["total_sales"]), 1), "avg_daily": round(float(r["avg_daily"]), 1)}
@@ -420,9 +443,8 @@ def build_tools_dict(df, model):
         elif valid_group_by == "city":
             grouped = data.groupby("city").agg(
                 total_sales=("sales", "sum"),
-                avg_daily=("sales", "mean"),
                 store_count=("store_nbr", "nunique")
-            ).sort_values("total_sales", ascending=False).head(top_n).reset_index()
+            ).assign(avg_daily=_avg_daily(data.groupby("city"))).sort_values("total_sales", ascending=False).head(top_n).reset_index()
             results = [
                 {"city": r["city"], "total_sales": round(float(r["total_sales"]), 1), "avg_daily": round(float(r["avg_daily"]), 1), "stores": int(r["store_count"])}
                 for _, r in grouped.iterrows()
@@ -436,9 +458,8 @@ def build_tools_dict(df, model):
         elif valid_group_by == "store_nbr":
             grouped = data.groupby("store_nbr").agg(
                 total_sales=("sales", "sum"),
-                avg_daily=("sales", "mean"),
                 city=("city", "first")
-            ).sort_values("total_sales", ascending=False).head(top_n).reset_index()
+            ).assign(avg_daily=_avg_daily(data.groupby("store_nbr"))).sort_values("total_sales", ascending=False).head(top_n).reset_index()
             results = [
                 {"store_nbr": int(r["store_nbr"]), "city": str(r["city"]), "total_sales": round(float(r["total_sales"]), 1), "avg_daily": round(float(r["avg_daily"]), 1)}
                 for _, r in grouped.iterrows()
@@ -453,17 +474,18 @@ def build_tools_dict(df, model):
             dow_names = {0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday", 4: "Friday", 5: "Saturday", 6: "Sunday"}
             grouped = data.groupby("day_of_week").agg(
                 total_sales=("sales", "sum"),
-                avg_daily=("sales", "mean")
-            ).sort_index().reset_index()
+                days=("date", "nunique"),
+            ).assign(avg_daily=_avg_daily(data.groupby("day_of_week"))).sort_index().reset_index()
             results = [
-                {"day": dow_names.get(r["day_of_week"], str(r["day_of_week"])), "total_sales": round(float(r["total_sales"]), 1), "avg_daily": round(float(r["avg_daily"]), 1)}
+                {"day": dow_names.get(r["day_of_week"], str(r["day_of_week"])), "total_sales": round(float(r["total_sales"]), 1), "avg_daily": round(float(r["avg_daily"]), 1), "days": int(r["days"])}
                 for _, r in grouped.iterrows()
             ]
+            # Averages, not totals: 30 days hold five Mondays but only four Sundays.
             chart_spec = {
                 "type": "bar",
-                "title": "Sales by Day of Week",
+                "title": "Average Daily Sales by Day of Week",
                 "labels": [r["day"] for r in results],
-                "values": [r["total_sales"] for r in results],
+                "values": [r["avg_daily"] for r in results],
             }
         else: # date trajectory
             daily = data.groupby("date")["sales"].sum().reset_index().sort_values("date")
@@ -478,6 +500,9 @@ def build_tools_dict(df, model):
             }
 
         return {
+            "unit": SALES_UNIT,
+            **_dates_used(data, start_date, end_date),
+            "days_counted": int(data["date"].nunique()),
             "group_by": valid_group_by,
             "total_matched_sales": round(float(data["sales"].sum()), 1),
             "matched_rows": int(len(data)),
@@ -549,7 +574,7 @@ def build_tools_dict(df, model):
 
         clean = data[_has_history(data)]
         if clean.empty:
-            return {"error": "No matching rows found with complete features."}
+            return {"error": f"No matching rows with complete features. The loaded data only covers {_window()}."}
 
         sample_n = max(1, min(int(sample_size or 200), 500, len(clean)))
         sample = clean.sample(n=sample_n, random_state=42)
@@ -574,6 +599,7 @@ def build_tools_dict(df, model):
         )[:8]
 
         return {
+            **_dates_used(clean, start_date, end_date),
             "sample_size": sample_n,
             "filter_scope": {
                 "store": store,
@@ -659,6 +685,7 @@ def build_tools_dict(df, model):
             "store": int(store),
             "family": FAMILY_NAMES.get(fam_code, fam_code),
             "date": actual_date,
+            "unit": SALES_UNIT,
             "baseline_predicted_sales": round(baseline_pred, 1),
             "simulated_predicted_sales": round(simulated_pred, 1),
             "absolute_delta": round(delta, 1),
@@ -694,7 +721,7 @@ def build_tools_dict(df, model):
 
         anom = df[query].copy()
         if anom.empty:
-            return {"top_anomalies": [], "note": "No anomalies found matching criteria."}
+            return {"top_anomalies": [], "note": f"No anomalies matched. The loaded data only covers {_window()}."}
 
         top_n = max(1, min(int(top_n or 5), 20))
         top_spikes = anom.sort_values("sales", ascending=False).head(top_n)
@@ -711,7 +738,11 @@ def build_tools_dict(df, model):
                 "anomaly_score": round(float(r.get("anomaly_score", -1)), 3),
             })
 
+        searched = df if start_date is None else df[df["date"] >= parsed_start]
+        searched = searched if end_date is None else searched[searched["date"] <= parsed_end]
         return {
+            "unit": SALES_UNIT,
+            **_dates_used(searched, start_date, end_date),
             "total_anomalies_in_slice": int(len(anom)),
             "top_anomalies": records,
             "_chart": {

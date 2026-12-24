@@ -147,6 +147,7 @@ class OutputAuditResult(BaseModel):
     grounding_score: float = 1.0
     checked_numbers_count: int = 0
     ungrounded_numbers: list[float] = Field(default_factory=list)
+    dollar_amounts_fixed: int = 0
 
     @property
     def passed(self) -> bool:
@@ -435,28 +436,64 @@ def make_call_signature(tool_name: str, args: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 _OUTPUT_REDACT_PATTERNS = [
-    ("API_KEY_TOKEN", re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "[REDACTED_API_KEY]"),
+    # Gemini keys start with "AIza" (older) or "AQ." (newer).
+    ("API_KEY_TOKEN", re.compile(r"(?:AIza|(?<![A-Za-z0-9])AQ\.)[0-9A-Za-z_\-]{20,}"), "[REDACTED_API_KEY]"),
     ("WINDOWS_PATH", re.compile(r"[A-Za-z]:\\(?:Users|Project|Windows)\\[^\s`\"')]+"), "[REDACTED_PATH]"),
     ("POSIX_HOME_PATH", re.compile(r"/(?:home|Users)/[^\s`\"')]+"), "[REDACTED_PATH]"),
     ("SYSTEM_PROMPT_LEAK", re.compile(r"(?is)(STRICT GROUNDING RULES:|TOOL ROUTING GUIDELINES:).*"), "[REDACTED_INTERNAL_POLICY]"),
 ]
 
 
-def redact_sensitive_output(text: str) -> tuple[str, list[str]]:
-    """Scrub API tokens, local host paths, and accidental system prompt echoes from outputs."""
+def redact_sensitive_output(text: str, api_key: Optional[str] = None) -> tuple[str, list[str]]:
+    """Scrub API tokens, local host paths, and accidental system prompt echoes from outputs.
+
+    Pass the key in use as `api_key` to hide it whatever its format is.
+    """
     if not text:
         return "", []
     cleaned = text
     triggered = []
+    if api_key and api_key in cleaned:
+        cleaned = cleaned.replace(api_key, "[REDACTED_API_KEY]")
+        triggered.append("API_KEY_TOKEN")
     for tag, pattern, replacement in _OUTPUT_REDACT_PATTERNS:
         if pattern.search(cleaned):
             cleaned = pattern.sub(replacement, cleaned)
-            triggered.append(tag)
+            if tag not in triggered:
+                triggered.append(tag)
     return cleaned, triggered
 
 
+_SCALE = r"(?:\s?(?:k|m|bn?|thousand|million|billion)\b)?"
+_DOLLAR_RE = re.compile(
+    rf"(?i)(?:\bUSD\s?|(?:\bUS\s?)?\\?\$\s?)(?P<before>\d[\d,]*(?:\.\d+)?{_SCALE})(?:\s?(?:USD|(?:US\s)?dollars?)\b)?"
+    rf"|(?P<after>(?<![\w.,])\d[\d,]*(?:\.\d+)?{_SCALE})\s?(?:USD|(?:US\s)?dollars)\b")
+_OIL_RE = re.compile(r"(?i)\b(oil|crude|wti|barrels?|bbl)\b")
+_MAX_OIL_PRICE = 250
+
+
+def remove_dollar_signs(text: str) -> tuple[str, int]:
+    """Sales in this dataset are units, so "$7,867.20" becomes "7,867.20". Oil prices are real dollars and stay."""
+    fixed, previous, parts = 0, "", re.split(r"(\n+|(?<=[.!?])\s+)", text)
+    for i in range(0, len(parts), 2):
+        about_oil = bool(_OIL_RE.search(previous + " " + parts[i]))
+
+        def plain(m):
+            nonlocal fixed
+            amount = m["before"] or m["after"]
+            if about_oil and re.fullmatch(r"[\d,.]+", amount) and float(amount.replace(",", "")) <= _MAX_OIL_PRICE:
+                return m[0]
+            fixed += 1
+            return amount if m["before"] else f"{amount} units"
+
+        previous = parts[i]
+        parts[i] = _DOLLAR_RE.sub(plain, parts[i])
+    return "".join(parts), fixed
+
+
 _NUMBER = r"(?<![A-Za-z0-9_])[-+\u2212]?\d[\d,]*(?:\.\d+)?"
-_MODEL_NAME_RE = re.compile(r"(?i)\b(sarima|arima|prophet|lightgbm|naive)\b")
+_MODEL_NAME_RE = re.compile(r"(?i)\b(sarima|arima|prophet|lightgbm|naive|(?:4|four)-week)\b")
+_BASELINE_KEYS = {"seasonal_naive_mae": "naive", "four_week_average_mae": "4-week"}
 _UP = r"rose|rise[sn]?|rising|grew|grow[sn]?|growth|increas\w*|gain\w*|up|higher|above|lift\w*|boost\w*|spik\w*"
 _DOWN = r"fell|fall[s]?|falling|drop\w*|declin\w*|decreas\w*|down|lower|below|reduc\w*|less|shr[aiu]nk\w*|cut\w*"
 _DIRECTION_RE = re.compile(rf"(?i)\b(?:(?P<up>{_UP})|(?P<down>{_DOWN}))\b")
@@ -478,6 +515,10 @@ class _Claim(NamedTuple):
     known: bool = False     # a dataset fact from the system prompt, or a year
 
 
+def _model_key(name: str) -> str:
+    return name.lower().replace("four", "4")
+
+
 def _collect_refs(obj: Any, sink: set, owner: Optional[str] = None) -> None:
     """Gather every number in a tool result, with its sign and the model it belongs to."""
     if isinstance(obj, bool) or obj is None:
@@ -491,10 +532,10 @@ def _collect_refs(obj: Any, sink: set, owner: Optional[str] = None) -> None:
     elif isinstance(obj, dict):
         name = obj.get("Model") or obj.get("model")
         found = _MODEL_NAME_RE.search(name) if isinstance(name, str) else None
-        owner = found.group(1).lower() if found else owner
+        owner = _model_key(found.group(1)) if found else owner
         for key, value in obj.items():
             if key != "_chart":
-                _collect_refs(value, sink, owner if key != "seasonal_naive_mae" else "naive")
+                _collect_refs(value, sink, _BASELINE_KEYS.get(key, owner))
     elif isinstance(obj, (list, tuple, set)):
         for item in obj:
             _collect_refs(item, sink, owner)
@@ -529,7 +570,7 @@ def _extract_claims(answer_text: str, user_prompt: Optional[str] = None) -> list
 
     claims = []
     for sentence in re.split(r"\n+|(?<=[.!?])\s+", text):
-        models = frozenset(m.lower() for m in _MODEL_NAME_RE.findall(sentence))
+        models = frozenset(_model_key(m) for m in _MODEL_NAME_RE.findall(sentence))
         for m in re.finditer(_NUMBER, sentence):
             raw, after = m.group(), sentence[m.end():]
             value, digits = _to_float(raw), raw.lstrip("+-\u2212").replace(",", "")
@@ -583,6 +624,7 @@ def audit_numerical_grounding(
 ) -> OutputAuditResult:
     """Check whether quantitative figures in the response match executed tool outputs."""
     filtered_text, redactions = redact_sensitive_output(answer_text)
+    filtered_text, dollar_amounts_fixed = remove_dollar_signs(filtered_text)
 
     # With no tool call the reference set is empty, so only the fixed dataset facts can support a number.
     # A number the model typed into a tool counts only if the user asked for it, or if it says what was looked up.
@@ -603,4 +645,5 @@ def audit_numerical_grounding(
         grounding_score=round(1 - len(ungrounded) / len(claims), 3) if claims else 1.0,
         checked_numbers_count=len(claims),
         ungrounded_numbers=ungrounded,
+        dollar_amounts_fixed=dollar_amounts_fixed,
     )

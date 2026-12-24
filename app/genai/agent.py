@@ -12,6 +12,7 @@ from .guardrails import (
     audit_numerical_grounding,
     make_call_signature,
     redact_sensitive_output,
+    remove_dollar_signs,
     validate_tool_call,
     validate_user_input,
 )
@@ -28,7 +29,7 @@ def build_system_prompt(df, response_mode="Executive Brief"):
     cities = ", ".join(sorted(df["city"].unique())) if "city" in df.columns else "Quito, Guayaquil, Cuenca, etc."
     
     style_instruction = (
-        "Focus on high-level strategic takeaways, revenue/inventory business impact, "
+        "Focus on high-level strategic takeaways, sales-volume and inventory impact, "
         "and executive summaries. Format comparisons and rankings as clean markdown tables."
         if response_mode == "Executive Brief"
         else
@@ -50,7 +51,11 @@ def build_system_prompt(df, response_mode="Executive Brief"):
         "1. ONLY state numbers, metrics, or rankings that directly come from a tool result. NEVER invent, hallucinate, "
         "or estimate sales numbers, SHAP values, or error metrics.\n"
         "2. If a tool returns no data or an error, state so plainly and suggest a valid date range, store number, or category.\n"
-        "3. If a question is completely unrelated to retail sales forecasting or this project, politely decline.\n\n"
+        "3. Sales, forecasts, MAE, RMSE and bias are in UNITS SOLD. Never write them with $ or call them revenue: the "
+        "dataset has no prices. Only oil prices are in dollars.\n"
+        "4. Say which dates a figure covers, using `dates_used` when the tool returns it. Never describe a result as "
+        "covering days outside the loaded window.\n"
+        "5. If a question is completely unrelated to retail sales forecasting or this project, politely decline.\n\n"
         "TOOL ROUTING GUIDELINES:\n"
         "- When asked about historical macroeconomic events (the April 16, 2016 7.8M earthquake, the 2014-2016 oil crash, "
         "the bi-monthly quincena payday cycle, bottom-up aggregation mathematics, or why the old LightGBM-beats-SARIMA claim was withdrawn), "
@@ -120,19 +125,19 @@ def generate_quick_insight_gemini(selected_families_str, date_min_str, date_max_
         prompt = (
             f"Write a 2-3 sentence plain-English caption summarizing these sales metrics for {selected_families_str} "
             f"between {date_min_str} and {date_max_str}:\n"
-            f"- Total Sales: {total_sales:,.0f}\n"
+            f"- Total Sales: {total_sales:,.0f} units sold (not dollars)\n"
             f"- Leading Family: {leading_family}\n"
             f"- Trend Direction: {trend_direction}\n"
             "Keep it professional, executive, and concise. Do not add filler text."
         )
-        return _cached_quick_insight(prompt)
+        return remove_dollar_signs(_cached_quick_insight(prompt))[0]
     except Exception as e:
         err = str(e)
         if "401" in err or "UNAUTHENTICATED" in err:
             return ("⚠️ Invalid API key — your GEMINI_API_KEY was rejected (401). "
                     "Make sure you're using a key from https://aistudio.google.com/apikey "
-                    "(it should start with `AIzaSy…`). Paste a valid key in the sidebar.")
-        return f"Could not generate Quick Insight via Gemini API: {redact_sensitive_output(err)[0]}"
+                    "(it starts with `AIza` or `AQ.`). Paste a valid key in the sidebar.")
+        return f"Could not generate Quick Insight via Gemini API: {redact_sensitive_output(err, key)[0]}"
 
 def render_tool_chart(chart_spec):
     """Renders a responsive Plotly chart from a tool chart_spec."""
@@ -358,6 +363,12 @@ def run_genai_agent_audited(
             else:
                 withheld = False
                 final_text = audit.filtered_text if enable_guardrails else raw_text
+            if enable_guardrails and audit.dollar_amounts_fixed and not withheld:
+                final_text += "\n\n_Sales figures are units sold, not dollars._"
+                guardrail_events.append({
+                    "stage": "unit_check", "owasp_id": "LLM09", "action": "corrected",
+                    "reason": f"Removed a dollar sign from {audit.dollar_amounts_fixed} sales figure(s).",
+                })
             if audit.redactions_applied:
                 guardrail_events.append({
                     "stage": "output_redaction",
@@ -629,12 +640,12 @@ def render_genai_tab(df, model):
                     genai_new_contents = run_out["contents"]
                     genai_telemetry = run_out["telemetry"]
                 except Exception as e:
-                    safe_err, _ = redact_sensitive_output(str(e))
+                    safe_err, _ = redact_sensitive_output(str(e), genai_api_key)
                     if "401" in safe_err or "UNAUTHENTICATED" in safe_err:
                         genai_answer = (
                             "🔑 **Invalid API key.** Your `GEMINI_API_KEY` was "
                             "rejected (401 Unauthenticated). Please paste a valid "
-                            "key in the **sidebar** — it should start with `AIzaSy…`. "
+                            "key in the **sidebar** — it starts with `AIza` or `AQ.`. "
                             "Get one free at [aistudio.google.com/apikey]"
                             "(https://aistudio.google.com/apikey)."
                         )

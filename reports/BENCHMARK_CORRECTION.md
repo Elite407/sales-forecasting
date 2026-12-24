@@ -10,6 +10,7 @@
 > | LightGBM, recursive | 49,626 |
 > | SARIMA | 80,323 |
 > | Prophet | 83,107 |
+> | 4-week weekday average | 86,238 |
 > | Seasonal naive | 110,648 |
 >
 > Two statements below no longer hold: "SARIMA wins", and the "Still outstanding" list. The retrain

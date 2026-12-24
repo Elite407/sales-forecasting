@@ -48,6 +48,7 @@ def rolling_summary():
     """The headline: 16-day forecasts, where every model knows the same past sales."""
     roll = load_rolling().set_index("Model")
     naive = float(roll.loc["Seasonal naive", "MAE"])
+    average = float(roll.loc["4-week weekday average", "MAE"])
     best = roll["MAE"].idxmin()
     return {
         "model": str(best),
@@ -55,6 +56,8 @@ def rolling_summary():
         "wmape": float(roll.loc[best, "WMAPE"]),
         "seasonal_naive_mae": naive,
         "change_vs_naive_pct": (float(roll.loc[best, "MAE"]) / naive - 1) * 100,
+        "four_week_average_mae": average,
+        "change_vs_average_pct": (float(roll.loc[best, "MAE"]) / average - 1) * 100,
         "forecasts": int(roll.loc[best, "forecasts"]),
         "all_mae": {str(m): float(v) for m, v in roll["MAE"].sort_values().items()},
         "top_two_p_value": float(load_json_artifact(METRICS_PATH)["rolling_top_two_p_value"]),

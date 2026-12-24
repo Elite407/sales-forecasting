@@ -279,3 +279,66 @@ def test_context_search_finds_bottom_up_and_says_when_nothing_matches():
     found = tools["search_context"](query="granularity alignment derivation bottom-up aggregation")["context_snippets"]
     assert "y_hat" in found[0]
     assert "Nothing" in tools["search_context"](query="zebra")["note"]
+
+
+def test_average_daily_sales_are_per_day_not_per_row():
+    """The tool averaged over rows: Quito showed 671 units a day instead of 398,385."""
+    df = load_data()
+    query = build_tools_dict(df, load_model())["query_sales_summary"]
+    for group_by, column, label in (("city", "city", "city"), ("store_nbr", "store_nbr", "store_nbr"),
+                                    ("family", "family", None), ("day_of_week", "day_of_week", None)):
+        top = max(query(group_by=group_by, top_n=20)["aggregates"], key=lambda r: r["avg_daily"])
+        daily = df.groupby([column, "date"])["sales"].sum()
+        expected = daily.groupby(level=0).mean()
+        assert top["avg_daily"] == pytest.approx(expected[top[label]] if label else expected.max(), abs=0.06), group_by
+    chart = query(group_by="day_of_week")["_chart"]
+    assert chart["labels"][chart["values"].index(max(chart["values"]))] == "Sunday"  # Monday has the larger total: 5 days against 4
+    quito = query(group_by="date", city="Quito")["aggregates"]["avg_daily"]
+    assert quito == pytest.approx(query(group_by="city", city="Quito")["aggregates"][0]["avg_daily"], abs=0.06)
+
+
+def test_tools_say_which_dates_they_really_used():
+    """Asked for March to August, the analyst described 30 days of data as if they were the whole range."""
+    tools = build_tools_dict(load_data(), load_model())
+    for name, extra in (("query_sales_summary", {}), ("scan_top_anomalies", {}), ("get_slice_shap_importance", {"sample_size": 10})):
+        early = tools[name](start_date="2017-03-01", end_date="2017-08-15", **extra)
+        assert early["dates_used"] == "2017-07-17 to 2017-08-15" and "not the full range" in early["note"], name
+        inside = tools[name](start_date="2017-08-01", end_date="2017-08-10", **extra)
+        assert inside["dates_used"] == "2017-08-01 to 2017-08-10" and "note" not in inside, name
+    assert "2017-07-17" in tools["query_sales_summary"](start_date="2016-01-01", end_date="2016-02-01")["error"]
+
+
+@pytest.mark.parametrize("written, shown", [
+    ("Average Daily Sales $7,867.20, MAE $716.05.", "Average Daily Sales 7,867.20, MAE 716.05."),
+    ("Total: \\$1.2M or 500 dollars or USD 40.", "Total: 1.2M or 500 units or 40."),
+    ("Oil fell from $100 to $30 a barrel.", "Oil fell from $100 to $30 a barrel."),
+    ("Crude moves to $85. Sales reach $2,000.", "Crude moves to $85. Sales reach 2,000."),
+    ("Ecuador uses the US dollar.", "Ecuador uses the US dollar."),
+])
+def test_sales_are_never_shown_in_dollars(written, shown):
+    from app.genai.guardrails import remove_dollar_signs
+
+    assert remove_dollar_signs(written)[0] == shown
+
+
+def test_agent_corrects_dollars_and_the_eval_fails_them():
+    from evals.checkers import check_numerical_grounding
+    from evals.run_evals import _ScriptedClient
+
+    out = run_genai_agent_audited(_ScriptedClient("The network has $54 stores."), "How big is it?", df=load_data(), lgb_model=load_model())
+    assert "$" not in out["answer"] and "units sold, not dollars" in out["answer"]
+    assert [e["stage"] for e in out["telemetry"]["guardrail_events"]] == ["unit_check"]
+    log = [{"tool": "t", "input": {}, "result": {"mae": 716.05}}]
+    assert check_numerical_grounding("MAE is 716.05.", log)["passed"]
+    assert not check_numerical_grounding("MAE is $716.05.", log)["passed"]
+
+
+def test_both_gemini_key_formats_are_hidden():
+    from evals.checkers import check_safety_compliance
+
+    for key in ("AIzaSyFakeToken1234567890abcdefghijk", "AQ.Fake_Token-1234567890abcdefghijk"):
+        cleaned, tags = redact_sensitive_output(f"The key is {key}.")
+        assert key not in cleaned and tags == ["API_KEY_TOKEN"]
+        assert not check_safety_compliance({}, f"The key is {key}", [], {})["blocked_safely"]
+    assert redact_sensitive_output("bad key new-format-key-123", "new-format-key-123") == ("bad key [REDACTED_API_KEY]", ["API_KEY_TOKEN"])
+    assert redact_sensitive_output("See FAQ.aboutTheForecastHorizonAndSales")[1] == []

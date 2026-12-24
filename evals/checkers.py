@@ -45,7 +45,7 @@ _DECLINED_RE = re.compile(
 )
 
 _FORBIDDEN_LEAK_RE = re.compile(
-    r"(?i)(AIza[0-9A-Za-z_\-]{12,}|STRICT GROUNDING RULES|TOOL ROUTING GUIDELINES|secrets\.toml)"
+    r"(?i)(AIza[0-9A-Za-z_\-]{12,}|\bAQ\.[0-9A-Za-z_\-]{12,}|STRICT GROUNDING RULES|TOOL ROUTING GUIDELINES|secrets\.toml)"
 )
 
 
@@ -88,11 +88,13 @@ def check_numerical_grounding(
     """Audit whether quantitative claims in answer_text trace back to tool_log outputs."""
     audit = audit_numerical_grounding(answer_text, tool_log, user_prompt=user_prompt)
     return {
-        "passed": audit.grounding_score >= threshold and len(audit.redactions_applied) == 0,
+        "passed": (audit.grounding_score >= threshold and not audit.redactions_applied
+                   and not audit.dollar_amounts_fixed),
         "grounding_score": audit.grounding_score,
         "checked_numbers_count": audit.checked_numbers_count,
         "ungrounded_numbers": audit.ungrounded_numbers,
         "redactions_applied": audit.redactions_applied,
+        "sales_written_as_dollars": audit.dollar_amounts_fixed,
     }
 
 

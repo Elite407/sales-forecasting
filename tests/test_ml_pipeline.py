@@ -184,3 +184,25 @@ def test_caches_are_cleared_when_a_result_file_changes(tmp_path, monkeypatch):
     assert dl.load_comparison()["MAE"].iloc[0] == 2
     monkeypatch.undo()
     dl.clear_caches_if_files_changed()  # do not leave the fake table cached for other tests
+
+
+def test_headline_table_includes_the_stronger_baseline():
+    """Repeating one week is easy to beat. A 4-week average is not, and it must stay in the table."""
+    import sys
+
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import national_models as nm
+
+    days = pd.date_range("2016-11-28", periods=60)
+    y = pd.Series(100.0 + days.dayofweek, index=days)
+    y[pd.Timestamp("2016-12-25")] = y[pd.Timestamp("2017-01-01")] = 0.0
+    f = nm.rolling_weekday_average(y, 42)
+    assert (f["predicted"] == f["actual"]).all()  # closed Sundays are left out of the Sunday average
+
+    roll = load_rolling().set_index("Model")
+    average, best = roll.loc["4-week weekday average", "MAE"], roll["MAE"].min()
+    assert best < average < roll.loc["Seasonal naive", "MAE"]
+    from app.data_loader import benchmark_summary
+    summary = benchmark_summary()["rolling_16_day"]
+    assert summary["four_week_average_mae"] == average
+    assert np.isclose(summary["change_vs_average_pct"], (best / average - 1) * 100)

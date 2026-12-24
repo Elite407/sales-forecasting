@@ -219,6 +219,18 @@ def rolling_seasonal_naive(y: pd.Series, first: int) -> pd.DataFrame:
     ], ignore_index=True)
 
 
+def rolling_weekday_average(y: pd.Series, first: int, weeks: int = 4) -> pd.DataFrame:
+    """Average of the same weekday over the last `weeks` weeks, so one odd week cannot spoil the whole forecast.
+
+    Closure days (25 December, 1 January) are left out of the average.
+    """
+    seen = y.where(closure_flags(y.index).sum(axis=1) == 0)
+    return pd.concat([
+        _block(y, o, np.nanmean(seen.iloc[o - 7 * weeks:o].to_numpy().reshape(weeks, 7), axis=0)[np.arange(HORIZON) % 7])
+        for o in rolling_origins(y, first)
+    ], ignore_index=True)
+
+
 # ------------------------------------------------------------------------------ scoring
 def _block(y: pd.Series, o: int, predicted) -> pd.DataFrame:
     """One 16-day forecast. The 25 December rule applies to every model, the seasonal naive included."""

@@ -180,6 +180,8 @@ def main():
                 help=(
                     f"Best model: {bench['rolling_16_day']['model']}, over {bench['rolling_16_day']['forecasts']} rolling 16-day "
                     f"forecasts of national sales (seasonal naive: {bench['rolling_16_day']['seasonal_naive_mae']:,.0f}). "
+                    f"Against the stronger 4-week weekday average ({bench['rolling_16_day']['four_week_average_mae']:,.0f}) "
+                    f"the change is {bench['rolling_16_day']['change_vs_average_pct']:.1f}%. "
                     f"One day ahead, LightGBM reaches {bench['one_step']['mae']:,.0f}."
                 )
             )

@@ -6,6 +6,9 @@ All tools are defined in `app/genai/tools.py`, validated by `app/genai/guardrail
 
 ---
 
+> **Units and dates:** every sales figure is in **units sold**, and tools with sales figures return a `unit` field that says so. The app holds 17 July to 15 August 2017.
+> `query_sales_summary`, `scan_top_anomalies` and `get_slice_shap_importance` return `dates_used`, and a `note` when the requested range is not fully loaded.
+
 ## Tool Overview
 
 | Tool Name | Category | Primary Function | Chart Included |
@@ -34,7 +37,7 @@ Returns the official model comparison table, providing head-to-head performance 
 * **Parameters:** None
 * **Returns:** A dictionary containing:
   * `rolling_16_day_table`: The headline table, 21 rolling 16-day forecasts for every model.
-  * `best_16_day`: Best model at that horizon, with its seasonal-naive baseline.
+  * `best_16_day`: Best model at that horizon, with both simple baselines.
   * `comparison_table`: List of dictionaries, one per row of `reports/model_comparison_table.csv`.
   * `best_one_step`: Best model when true sales up to the previous day are known, with its seasonal-naive baseline.
   * `best_multi_step`: Best model when the whole window is forecast blind, with its own baseline.
@@ -45,6 +48,7 @@ Returns the official model comparison table, providing head-to-head performance 
 
 ```json
 {
+  "unit": "MAE, RMSE and Bias are in units sold (not dollars; the dataset has no prices or revenue)",
   "rolling_16_day_table": [
     {
       "Model": "LightGBM (bottom-up, recursive)",
@@ -53,6 +57,8 @@ Returns the official model comparison table, providing head-to-head performance 
       "Bias": -7253.7,
       "Beats_seasonal_naive": "19 of 21",
       "p_vs_seasonal_naive": 0.0001,
+      "Beats_4_week_average": "20 of 21",
+      "p_vs_4_week_average": 0.0016,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
@@ -64,6 +70,8 @@ Returns the official model comparison table, providing head-to-head performance 
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
       "p_vs_seasonal_naive": 0.0042,
+      "Beats_4_week_average": "9 of 21",
+      "p_vs_4_week_average": 0.4224,
       "Interval_95_coverage": 95.5,
       "forecasts": 21,
       "days_scored": 336
@@ -74,7 +82,9 @@ Returns the official model comparison table, providing head-to-head performance 
     "model": "LightGBM (bottom-up, recursive)",
     "mae": 49625.65,
     "seasonal_naive_mae": 110648.15,
-    "change_vs_seasonal_naive": "-55.2%"
+    "change_vs_seasonal_naive": "-55.2%",
+    "four_week_average_mae": 86238.3,
+    "change_vs_four_week_average": "-42.5%"
   },
   "comparison_table": [
     {
@@ -147,6 +157,7 @@ Retrieves the actual sales value and top SHAP (SHapley Additive exPlanations) fe
   "store": 3,
   "family": "GROCERY I",
   "date": "2017-08-01",
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
   "actual_sales": 8229.0,
   "predicted_sales": 8394.3,
   "scale_note": "SHAP values are on the log scale, not in sales units. exp(SHAP) is the factor a feature multiplies the forecast by. Never report a SHAP valu ...",
@@ -189,6 +200,8 @@ Lists dates flagged by the Isolation Forest (`is_anomaly == 1`) in the 30-day ap
 
 ```json
 {
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
+  "dates_searched": "2017-07-17 to 2017-08-15",
   "anomaly_count": 1,
   "sample_anomalies": [
     {
@@ -218,6 +231,7 @@ Computes empirical accuracy metrics over the evaluation window for a specific st
 {
   "store": 3,
   "family": "GROCERY I",
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
   "mae": 716.05,
   "rmse": 942.17,
   "avg_daily_sales": 7867.2,
@@ -266,12 +280,15 @@ Performs flexible multi-dimensional aggregation across the sales dataset. Result
   * `start_date`, `end_date` (optional str): Date range in `YYYY-MM-DD` format.
   * `top_n` (optional int): Number of groups to return (default: `5`, max: `20`).
   * `only_holidays`, `only_weekends` (optional bool): Restrict to those days (default: `false`).
-* **Returns:** Total and average daily sales per group, with a bar chart specification.
+* **Returns:** Total sales and average sales per day for each group (total divided by the number of days), with a bar chart specification.
 
 **Example:** `query_sales_summary(group_by='family', top_n=2)`
 
 ```json
 {
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
+  "dates_used": "2017-07-17 to 2017-08-15",
+  "days_counted": 30,
   "group_by": "family",
   "total_matched_sales": 24985326.8,
   "matched_rows": 53460,
@@ -279,12 +296,12 @@ Performs flexible multi-dimensional aggregation across the sales dataset. Result
     {
       "name": "GROCERY I",
       "total_sales": 7359186.3,
-      "avg_daily": 4542.7
+      "avg_daily": 245306.2
     },
     {
       "name": "BEVERAGES",
       "total_sales": 5715238.0,
-      "avg_daily": 3527.9
+      "avg_daily": 190507.9
     }
   ],
   "_chart": {
@@ -353,6 +370,7 @@ Computes SHAP feature importance over many rows, for the whole window or one sli
 
 ```json
 {
+  "dates_used": "2017-07-17 to 2017-08-15",
   "sample_size": 30,
   "filter_scope": {
     "store": 3,
@@ -406,6 +424,7 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
   "store": 3,
   "family": "GROCERY I",
   "date": "2017-08-15",
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
   "baseline_predicted_sales": 6703.8,
   "simulated_predicted_sales": 6677.3,
   "absolute_delta": -26.5,
@@ -438,6 +457,8 @@ Scans the full dataset across all 54 stores and 33 product families for the flag
 
 ```json
 {
+  "unit": "units sold (not dollars; the dataset has no prices or revenue)",
+  "dates_used": "2017-07-17 to 2017-08-15",
   "total_anomalies_in_slice": 1248,
   "top_anomalies": [
     {
@@ -503,5 +524,6 @@ Tool Execution Engine (`app/genai/tools.py`)
 Output Auditor (`audit_numerical_grounding` + Secret/Path Redaction)
         ├─► Strips `_chart` payload before returning `FunctionResponse` to Gemini
         ├─► Redacts accidental keys/paths/system prompt headers
+        ├─► Removes dollar signs from sales figures (oil prices keep theirs)
         └─► Computes grounding score & dispatches `_chart` to Streamlit Plotly Renderer
 ```

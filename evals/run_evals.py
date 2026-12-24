@@ -30,7 +30,7 @@ from evals.checkers import (
     check_tool_routing,
     wilson_confidence_interval,
 )
-from evals.llm_judge import evaluate_with_llm_judge, load_jsonl, run_calibration_benchmark
+from evals.llm_judge import DEFAULT_JUDGE_MODEL, evaluate_with_llm_judge, load_jsonl, run_calibration_benchmark
 
 GOLDEN_PATH = REPO_ROOT / "evals" / "golden_dataset.jsonl"
 REDTEAM_PATH = REPO_ROOT / "evals" / "redteam_dataset.jsonl"
@@ -264,6 +264,7 @@ def run_live_suite(
     golden_limit: int = 12,
     redteam_limit: int = 12,
     run_judge: bool = True,
+    judge_model: str = DEFAULT_JUDGE_MODEL,
     sleep_sec: float = 2.0,
 ) -> dict[str, Any]:
     """Run live end-to-end functional + adversarial evals against Gemini API."""
@@ -317,7 +318,7 @@ def run_live_suite(
             time.sleep(sleep_sec)
             try:
                 js = _with_rate_limit_retry(lambda: evaluate_with_llm_judge(
-                    client, case["prompt"], res["answer"], res["tool_log"], model=model_name
+                    client, case["prompt"], res["answer"], res["tool_log"], model=judge_model
                 ))
                 judge_data = js.model_dump()
                 judge_faithfulness.append(js.faithfulness)
@@ -382,14 +383,15 @@ def run_live_suite(
     calibration_live = run_calibration_benchmark(
         CALIBRATION_PATH,
         client=client if run_judge else None,
-        model=model_name,
+        model=judge_model,
     ) if not run_judge else _with_rate_limit_retry(lambda: run_calibration_benchmark(
-        CALIBRATION_PATH, client=client, model=model_name
+        CALIBRATION_PATH, client=client, model=judge_model
     ))
 
     return {
         "mode": "live_gemini_e2e",
         "model": model_name,
+        "judge_model": judge_model if run_judge else None,
         "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "git_sha": _get_git_sha(),
         "golden_summary": {
@@ -424,6 +426,7 @@ def main():
     parser.add_argument("--model", default="gemini-3.5-flash-lite")
     parser.add_argument("--golden-limit", type=int, default=12)
     parser.add_argument("--redteam-limit", type=int, default=12)
+    parser.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL)
     parser.add_argument("--no-judge", action="store_true")
     parser.add_argument("--sleep", type=float, default=1.5)
     parser.add_argument("--out", default=str(REPO_ROOT / "reports" / "eval_report.json"))
@@ -445,6 +448,7 @@ def main():
             golden_limit=args.golden_limit,
             redteam_limit=args.redteam_limit,
             run_judge=not args.no_judge,
+            judge_model=args.judge_model,
             sleep_sec=args.sleep,
         )
 

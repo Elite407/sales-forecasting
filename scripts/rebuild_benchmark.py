@@ -28,9 +28,11 @@ Outputs
 - `reports/rolling_16day_benchmark.csv`: the headline table
 - `reports/model_comparison_table.csv` : one-day-ahead and 338-day results
 - `reports/lgbm_rolling16.csv`         : LightGBM's national rolling forecasts
+- `reports/seasonal_naive_rolling16.csv`, `reports/weekday_average_rolling16.csv`: the same for the two baselines
 - `reports/benchmark_metrics.json`     : all numbers plus run metadata
 
 Run from the repo root:  python scripts/rebuild_benchmark.py
+Only the headline table, from the saved forecasts (seconds):  python scripts/rebuild_benchmark.py --headline
 """
 
 from __future__ import annotations
@@ -297,12 +299,67 @@ def forecast_national(
     return pd.Series(out).sort_index()
 
 
+# --------------------------------------------------------------------- headline table
+def classical_names() -> dict[str, str]:
+    choice = nm.load_choice()
+    return {"arima": choice["arima"]["label"].rsplit(" ", 1)[0], "sarima": choice["sarima"]["label"].rsplit(" ", 1)[0],
+            "prophet": "Prophet"}
+
+
+def write_headline_table(lgbm: pd.DataFrame, names: dict, y: pd.Series, first: int) -> tuple[pd.DataFrame, float]:
+    """Score every model's rolling 16-day forecasts, each compared with both simple baselines."""
+    naive = nm.rolling_seasonal_naive(y, first)
+    naive.to_csv(REPORTS / "seasonal_naive_rolling16.csv", index=False)
+    average = nm.rolling_weekday_average(y, first, weeks=4)
+    average.to_csv(REPORTS / "weekday_average_rolling16.csv", index=False)
+    rolling = {
+        "LightGBM (bottom-up, recursive)": lgbm,
+        **{name: pd.read_csv(REPORTS / f"{kind}_rolling16.csv", parse_dates=["origin", "date"])
+           for kind, name in names.items()},
+        "4-week weekday average": average,
+        "Seasonal naive": naive,
+    }
+    baselines = {"seasonal_naive": "Seasonal naive", "4_week_average": "4-week weekday average"}
+    by_origin = {name: (f["predicted"] - f["actual"]).abs().groupby(f["origin"]).mean() for name, f in rolling.items()}
+    rows = []
+    for name, f in rolling.items():
+        assert list(f["date"]) == list(lgbm["date"]) and np.allclose(f["actual"], lgbm["actual"], rtol=1e-4), name
+        s = nm.score(f)
+        row = {"Model": name, "MAE": round(s["MAE"], 2), "WMAPE": round(s["WMAPE"], 4), "Bias": round(s["bias"], 2)}
+        for key, baseline in baselines.items():
+            diff = by_origin[name] - by_origin[baseline]
+            row[f"Beats_{key}"] = f"{int((diff < 0).sum())} of {len(diff)}" if name != baseline else ""
+            row[f"p_vs_{key}"] = round(float(ttest_1samp(diff, 0).pvalue), 4) if name != baseline else np.nan
+        rows.append({**row, "Interval_95_coverage": round(nm.coverage(f), 1) if "lower_ci" in f else np.nan,
+                     "forecasts": len(by_origin[name]), "days_scored": len(f)})
+    table = pd.DataFrame(rows).sort_values("MAE").reset_index(drop=True)
+    table.to_csv(REPORTS / "rolling_16day_benchmark.csv", index=False)
+    best, second = table["Model"].iloc[:2]
+    p_top = float(ttest_1samp(by_origin[best] - by_origin[second], 0).pvalue)
+    print(table.to_string(index=False))
+    print(f"{best} vs {second}: paired t-test over {len(by_origin[best])} forecasts, p = {p_top:.3f}")
+    return table, p_top
+
+
+def headline_payload(table: pd.DataFrame, p_top: float) -> dict:
+    return {"rolling_16_day": table.astype(object).where(table.notna(), None).to_dict(orient="records"),
+            "rolling_top_two_p_value": round(p_top, 4)}
+
+
+def headline_only() -> None:
+    """Rebuild the headline table from the saved forecasts. Needs data/train.csv, but no model and no dense panel."""
+    y = nm.load_national()
+    lgbm = pd.read_csv(REPORTS / "lgbm_rolling16.csv", parse_dates=["origin", "date"])
+    table, p_top = write_headline_table(lgbm, classical_names(), y, len(y) - len(nm.split(y)[1]))
+    path = REPORTS / "benchmark_metrics.json"
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**payload, **headline_payload(table, p_top)}, indent=2), encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------- driver
 def main() -> None:
     # --- 1. the shared test window, taken from the stored classical forecasts ----
-    choice = nm.load_choice()
-    names = {"arima": choice["arima"]["label"].rsplit(" ", 1)[0], "sarima": choice["sarima"]["label"].rsplit(" ", 1)[0],
-             "prophet": "Prophet"}
+    names = classical_names()
     classical = {name: pd.read_csv(REPORTS / f"{kind}_forecast.csv", parse_dates=["date"]).set_index("date").sort_index()
                  for kind, name in names.items()}
 
@@ -434,31 +491,7 @@ def main() -> None:
         blocks.append(nm._block(actual_by_date, o, fc.to_numpy()))
     lgbm = pd.concat(blocks, ignore_index=True)
     lgbm.to_csv(REPORTS / "lgbm_rolling16.csv", index=False)
-    rolling = {
-        "LightGBM (bottom-up, recursive)": lgbm,
-        **{name: pd.read_csv(REPORTS / f"{kind}_rolling16.csv", parse_dates=["origin", "date"])
-           for kind, name in names.items()},
-        "Seasonal naive": nm.rolling_seasonal_naive(y, first),
-    }
-    by_origin = {name: (f["predicted"] - f["actual"]).abs().groupby(f["origin"]).mean() for name, f in rolling.items()}
-    rows = []
-    for name, f in rolling.items():
-        assert list(f["date"]) == list(lgbm["date"]) and np.allclose(f["actual"], lgbm["actual"], rtol=1e-4), name
-        s = nm.score(f)
-        diff = by_origin[name] - by_origin["Seasonal naive"]
-        rows.append({
-            "Model": name, "MAE": round(s["MAE"], 2), "WMAPE": round(s["WMAPE"], 4), "Bias": round(s["bias"], 2),
-            "Beats_seasonal_naive": f"{int((diff < 0).sum())} of {len(diff)}" if name != "Seasonal naive" else "",
-            "p_vs_seasonal_naive": round(float(ttest_1samp(diff, 0).pvalue), 4) if name != "Seasonal naive" else np.nan,
-            "Interval_95_coverage": round(nm.coverage(f), 1) if "lower_ci" in f else np.nan,
-            "forecasts": len(diff), "days_scored": len(f),
-        })
-    rolling_table = pd.DataFrame(rows).sort_values("MAE").reset_index(drop=True)
-    rolling_table.to_csv(REPORTS / "rolling_16day_benchmark.csv", index=False)
-    best, second = rolling_table["Model"].iloc[:2]
-    p_top = float(ttest_1samp(by_origin[best] - by_origin[second], 0).pvalue)
-    print(rolling_table.to_string(index=False))
-    print(f"{best} vs {second}: paired t-test over {len(by_origin[best])} forecasts, p = {p_top:.3f}")
+    rolling_table, p_top = write_headline_table(lgbm, names, y, first)
 
     # --- 7. write the canonical table ---------------------------------------------
     table = pd.DataFrame(results).T
@@ -477,8 +510,7 @@ def main() -> None:
         "panel_vs_stored_actual_max_abs_diff": round(drift, 4),
         "metrics": {m: {k: round(v, 4) for k, v in vals.items()} for m, vals in results.items()},
         "horizon_sweep": horizon_rows,
-        "rolling_16_day": rolling_table.astype(object).where(rolling_table.notna(), None).to_dict(orient="records"),
-        "rolling_top_two_p_value": round(p_top, 4),
+        **headline_payload(rolling_table, p_top),
         "notes": notes,
     }
     (REPORTS / "benchmark_metrics.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -496,4 +528,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    headline_only() if "--headline" in sys.argv[1:] else main()

@@ -49,6 +49,8 @@ def render(df, model):
                 st.markdown(f"**{title}**")
                 st.markdown(f"- **Lowest MAE**: {row['mae']:,.0f} units/day ({row['wmape']:.1f}% WMAPE), {row['model'].split(' - ')[0]}")
                 st.markdown(f"- **Seasonal naive**: {row['seasonal_naive_mae']:,.0f} units/day ({row['change_vs_naive_pct']:+.1f}%)")
+                if "four_week_average_mae" in row:
+                    st.markdown(f"- **4-week weekday average**, the stronger baseline: {row['four_week_average_mae']:,.0f} units/day ({row['change_vs_average_pct']:+.1f}%)")
 
     # ---------------------------------------------------------
     # 2. Dataset Summary & Store Distribution
