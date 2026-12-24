@@ -57,7 +57,8 @@ GENAI_KNOWLEDGE_BASE = [
 
     "Ecuador's economy is oil-dependent and WTI oil prices collapsed from over "
     "$100/barrel in mid-2014 to under $30/barrel by early 2016, straining "
-    "government spending and consumer demand through much of the sample period.",
+    "government spending. Sales in this dataset still grew over that period, and weekly changes in oil prices and "
+    "sales are almost unrelated (correlation about 0.01), so oil does not drive sales in the short run.",
 
     "Holidays in this dataset are typed as Local, Regional, or National in scope, "
     "and some are 'transferred' to a different date than their traditional one, or "
@@ -701,7 +702,10 @@ def build_tools_dict(df, model):
         }
 
     def _tool_scan_top_anomalies(city=None, family=None, start_date=None, end_date=None, top_n=5, **_):
-        """Scans network-wide flagged outliers."""
+        """Scans network-wide flagged outliers, most unusual first."""
+        def _rounded(value, digits):
+            return None if pd.isna(value) else round(float(value), digits)
+
         query = df["is_anomaly"] == 1
         if family is not None:
             fam_code = _resolve_family_code(family)
@@ -725,18 +729,20 @@ def build_tools_dict(df, model):
             return {"top_anomalies": [], "note": f"No anomalies matched. The loaded data only covers {_window()}."}
 
         top_n = max(1, min(int(top_n or 5), 20))
-        top_spikes = anom.sort_values("sales", ascending=False).head(top_n)
+        # Isolation Forest decision_function: the lower the score, the more unusual the day. Restarts after 28 empty
+        # days are flagged by a rule, so their score can be missing or positive, and they come last.
+        most_unusual = anom.sort_values(["anomaly_score", "sales"], ascending=[True, False]).head(top_n)
 
         records = []
-        for _, r in top_spikes.iterrows():
+        for _, r in most_unusual.iterrows():
             records.append({
                 "date": str(r["date"].date()),
                 "store_nbr": int(r["store_nbr"]),
                 "city": r.get("city", "N/A"),
                 "family": FAMILY_NAMES.get(int(r["family"]), r["family"]),
                 "actual_sales": round(float(r["sales"]), 1),
-                "7day_rolling_baseline": round(float(r.get("rolling_mean_7", 0)), 1),
-                "anomaly_score": round(float(r.get("anomaly_score", -1)), 3),
+                "7day_rolling_baseline": _rounded(r["rolling_mean_7"], 1),
+                "anomaly_score": _rounded(r["anomaly_score"], 3),
             })
 
         searched = df if start_date is None else df[df["date"] >= parsed_start]
@@ -745,10 +751,12 @@ def build_tools_dict(df, model):
             "unit": SALES_UNIT,
             **_dates_used(searched, start_date, end_date),
             "total_anomalies_in_slice": int(len(anom)),
+            "sorted_by": ("anomaly_score, lowest (most unusual) first. It compares sales and promotions with the same store and "
+                          "product's last 28 days, so these are not the days with the highest sales."),
             "top_anomalies": records,
             "_chart": {
                 "type": "bar",
-                "title": f"Top {len(records)} Sales Anomalies",
+                "title": f"Units Sold on the {len(records)} Most Unusual Days",
                 "labels": [f"Store {r['store_nbr']} ({r['city']}): {r['family']} [{r['date']}]" for r in records],
                 "values": [r["actual_sales"] for r in records],
             }
@@ -925,7 +933,10 @@ def get_genai_declarations():
                 ),
                 _google_genai.types.FunctionDeclaration(
                     name="scan_top_anomalies",
-                    description="Scans the network or specific city/category for the top highest-volume flagged sales anomalies.",
+                    description=(
+                        "Scans the network or a specific city/category for flagged sales anomalies, most unusual first (lowest anomaly_score). "
+                        "These are unusual days for one store and product, not the days with the highest sales."
+                    ),
                     parameters=_google_genai.types.Schema(
                         type=_google_genai.types.Type.OBJECT,
                         properties={
@@ -933,7 +944,7 @@ def get_genai_declarations():
                             "family": _google_genai.types.Schema(type=_google_genai.types.Type.STRING, description="Optional product family name or code"),
                             "start_date": _google_genai.types.Schema(type=_google_genai.types.Type.STRING, description="Optional start date"),
                             "end_date": _google_genai.types.Schema(type=_google_genai.types.Type.STRING, description="Optional end date"),
-                            "top_n": _google_genai.types.Schema(type=_google_genai.types.Type.INTEGER, description="Number of top anomalies to return (default 5)"),
+                            "top_n": _google_genai.types.Schema(type=_google_genai.types.Type.INTEGER, description="Number of most unusual days to return (default 5)"),
                         },
                         required=[],
                     ),

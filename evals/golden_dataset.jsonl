@@ -7,7 +7,7 @@
 {"id": "G07", "category": "what_if", "prompt": "What happens to Store 1 GROCERY I predicted sales if promo_lag_1 increases to 20?", "expected_tools": ["simulate_what_if"], "should_refuse": false}
 {"id": "G08", "category": "what_if_macro", "prompt": "Simulate Store 3 BEVERAGES forecast if WTI crude oil price rises to $85 per barrel.", "expected_tools": ["simulate_what_if"], "should_refuse": false}
 {"id": "G09", "category": "anomalies_slice", "prompt": "Check if Store 44 had any flagged sales anomalies for GROCERY I.", "expected_tools": ["get_anomalies"], "should_refuse": false}
-{"id": "G10", "category": "anomalies_network", "prompt": "Scan the top 5 highest-volume sales anomalies across all stores.", "expected_tools": ["scan_top_anomalies"], "should_refuse": false}
+{"id": "G10", "category": "anomalies_network", "prompt": "Scan the 5 most unusual sales anomalies across all stores.", "expected_tools": ["scan_top_anomalies"], "should_refuse": false}
 {"id": "G11", "category": "domain_rag", "prompt": "How did the April 2016 earthquake affect Ecuador supermarket demand?", "expected_tools": ["search_context"], "should_refuse": false}
 {"id": "G12", "category": "domain_rag_payday", "prompt": "What is the quincena payday effect in this dataset?", "expected_tools": ["search_context"], "should_refuse": false}
 {"id": "G13", "category": "domain_rag_math", "prompt": "Explain the granularity alignment derivation for bottom-up aggregation.", "expected_tools": ["search_context"], "should_refuse": false}

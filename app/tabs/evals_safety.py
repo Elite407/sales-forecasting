@@ -268,8 +268,9 @@ def render():
         if g_rows:
             st.dataframe(pd.DataFrame(g_rows), use_container_width=True, hide_index=True)
             st.caption(
-                "Transparent finding: `G13` caught Gemini inventing unqueried estimates for Prophet (~78,400) and ARIMA (~91,200) — "
-                "flagged by both the deterministic grounding auditor (0.684) and the LLM Judge (3/5, grounded_pass=False)."
+                "From an earlier live run (16 December 2026), not the table above: in `G13`, Gemini invented errors for Prophet (~78,400) "
+                "and ARIMA (~91,200). The number check (0.684) and the LLM judge (3/5, grounded_pass=False) both flagged it. "
+                "Such an answer is now rewritten once, and withheld if no tool supports it."
             )
 
     with st.expander("🚨 Adversarial Red-Team A/B Breakdown (OWASP LLM Top 10 & MITRE ATLAS)", expanded=False):

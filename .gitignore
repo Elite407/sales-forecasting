@@ -1,4 +1,5 @@
 *.csv
+!reports/*.csv
 *.h5
 *.pkl
 *.keras

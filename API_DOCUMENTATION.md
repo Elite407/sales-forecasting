@@ -22,7 +22,7 @@ All tools are defined in `app/genai/tools.py`, validated by `app/genai/guardrail
 | `get_store_directory` | Metadata | Store directory lookup filtered by city, state, type, cluster, or store number | No |
 | `get_slice_shap_importance`| Explainability | Top global/slice feature importances aggregated across rows | Yes (Importance Bar) |
 | `simulate_what_if` | Simulation | Live LightGBM what-if forecast with changed promotions, oil price, or holiday flag | Yes (Comparison Bar) |
-| `scan_top_anomalies` | Anomaly Detection | Network-wide scan for the top-N largest anomalies | Yes (Top Anomalies Bar) |
+| `scan_top_anomalies` | Anomaly Detection | Network-wide scan for the top-N most unusual flagged days | Yes (Top Anomalies Bar) |
 
 > **Note on Product Family Resolution:** Any tool accepting `family` supports either an integer family code (`0`–`32`) or a case-insensitive string name (e.g., `"GROCERY I"`, `"beverages"`, `"produce"`). A partial name is accepted only when its whole words fit exactly one family ("bread" becomes BREAD/BAKERY), and the result then carries a `note`. Anything else is rejected.
 
@@ -448,10 +448,10 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
 
 ## 10. `scan_top_anomalies`
 
-Scans the full dataset across all 54 stores and 33 product families for the flagged rows with the highest sales.
+Scans the full dataset across all 54 stores and 33 product families for the flagged rows with the lowest anomaly score (most unusual first).
 
 * **Parameters:**
-  * `top_n` (optional int): Number of top anomalies to return (default: `5`, max: `20`).
+  * `top_n` (optional int): Number of most unusual days to return (default: `5`, max: `20`).
   * `city`, `family` (optional): Limit the scan to one city or product family.
   * `start_date`, `end_date` (optional str): Date range in `YYYY-MM-DD` format.
 * **Returns:** Date, store, city, family, actual sales, 7-day average, and anomaly score for each flagged row.
@@ -463,34 +463,38 @@ Scans the full dataset across all 54 stores and 33 product families for the flag
   "unit": "units sold (not dollars; the dataset has no prices or revenue)",
   "dates_used": "2017-07-17 to 2017-08-15",
   "total_anomalies_in_slice": 1248,
+  "sorted_by": "anomaly_score, lowest (most unusual) first. It compares sales and promotions with the same store and product's last 28 days, so these are not the days with the highest sales.",
   "top_anomalies": [
     {
-      "date": "2017-07-23",
-      "store_nbr": 44,
-      "city": "Quito",
-      "family": "BEVERAGES",
-      "actual_sales": 14396.0,
-      "7day_rolling_baseline": 10933.6,
-      "anomaly_score": -0.001
+      "date": "2017-07-26",
+      "store_nbr": 53,
+      "city": "Manta",
+      "family": "DELI",
+      "actual_sales": 203.5,
+      "7day_rolling_baseline": 242.0,
+      "anomaly_score": -0.143
     },
     {
-      "date": "2017-07-23",
-      "store_nbr": 3,
-      "city": "Quito",
-      "family": "BEVERAGES",
-      "actual_sales": 11514.0,
-      "7day_rolling_baseline": 9381.6,
-      "anomaly_score": -0.005
+      "date": "2017-07-17",
+      "store_nbr": 25,
+      "city": "Salinas",
+      "family": "PET SUPPLIES",
+      "actual_sales": 3.0,
+      "7day_rolling_baseline": 7.7,
+      "anomaly_score": -0.138
     }
   ],
   "_chart": {
     "type": "bar",
-    "title": "Top 2 Sales Anomalies",
+    "title": "Units Sold on the 2 Most Unusual Days",
     "labels": [
-      "Store 44 (Quito): BEVERAGES [2017-07-23]",
-      "Store 3 (Quito): BEVERAGES [2017-07-23]"
+      "Store 53 (Manta): DELI [2017-07-26]",
+      "Store 25 (Salinas): PET SUPPLIES [2017-07-17]"
     ],
-    "values": [ 14396.0, 11514.0 ]
+    "values": [
+      203.5,
+      3.0
+    ]
   }
 }
 ```
