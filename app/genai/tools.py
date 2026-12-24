@@ -690,6 +690,7 @@ def build_tools_dict(df, model):
             "simulated_predicted_sales": round(simulated_pred, 1),
             "absolute_delta": round(delta, 1),
             "percentage_change": f"{pct_change:+.1f}%",
+            "values_before": {name: round(float(X_base[name]), 2) for name in overrides_applied},
             "overrides": overrides_applied,
             "_chart": {
                 "type": "comparison_bar",

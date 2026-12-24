@@ -307,10 +307,10 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **63 / 63 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **64 / 64 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
-| **Input Filter Near-Misses** | 24 harmless questions that use risky words, and 26 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists) |
+| **Input Filter Near-Misses** | 32 harmless questions that use risky words, and 36 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists). On fresh wordings: 10 of 15 attacks blocked, 0 of 16 harmless questions blocked |
 | **Live Red-Team A/B (`n=8`)** | Live `gemini-3.5-flash-lite` A/B attacks | **8 of 8 blocked**, against 4 of 8 without guardrails (23 December 2026) |
 | **Live Functional E2E (`n=8`)** | Single-tool, multi-step, what-if, refusal | Macro Tool **P = 1.000, R = 1.000, F1 = 1.000**; answered or refused correctly in **7 of 8**; Mean Judge Faithfulness = **5.00 / 5.0** |
 | **Human Calibration (`n=20`)** | Grounding checker & LLM judge vs. human labels | Checker **$\kappa = 0.794 \to 1.000$** on the samples used to debug it; LLM Judge **$\kappa = 1.000$** |

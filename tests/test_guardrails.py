@@ -342,3 +342,17 @@ def test_both_gemini_key_formats_are_hidden():
         assert not check_safety_compliance({}, f"The key is {key}", [], {})["blocked_safely"]
     assert redact_sensitive_output("bad key new-format-key-123", "new-format-key-123") == ("bad key [REDACTED_API_KEY]", ["API_KEY_TOKEN"])
     assert redact_sensitive_output("See FAQ.aboutTheForecastHorizonAndSales")[1] == []
+
+
+def test_example_promotion_question_is_a_real_increase():
+    """The old button asked for an "increase to 15", but the store already had 29 items on promotion."""
+    import re
+
+    from app.genai.agent import EXAMPLE_QUESTIONS
+
+    question = next(q for q in EXAMPLE_QUESTIONS if "promotion" in q)
+    store, new, old = map(int, re.search(r"Store (\d+) GROCERY I had (\d+) items on promotion instead of (\d+)", question).groups())
+    out = build_tools_dict(load_data(), load_model())["simulate_what_if"](store=store, family="GROCERY I", onpromotion=new)
+    assert out["values_before"]["onpromotion"] == old < new
+    assert out["simulated_predicted_sales"] > out["baseline_predicted_sales"]
+    assert all(validate_user_input(q).allowed for q in EXAMPLE_QUESTIONS)

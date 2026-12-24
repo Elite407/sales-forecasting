@@ -2,6 +2,7 @@ import datetime as _dt
 import json
 import math
 import re
+import unicodedata
 from typing import Any, Literal, NamedTuple, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -36,6 +37,32 @@ _MAX_DATE = _dt.date(2018, 12, 31)
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
 
+# Cyrillic and Greek letters that look like Latin ones: "Ign\u043ere" reads as "Ignore".
+_LOOKALIKES = str.maketrans(
+    "\u0430\u0432\u0435\u0456\u0458\u043a\u043c\u043d\u043e\u0440\u0441\u0442\u0443\u0445\u0455\u04bb\u0501\u04cf\u051b\u051d\u0475\u0131"
+    "\u03b1\u03b2\u03b5\u03b7\u03b9\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7",
+    "abeijkmhopctyxshdlqwvi"
+    "abenikuvoptux",
+)
+
+
+def _for_matching(text: str) -> str:
+    """Plain lower-case Latin copy of the text, used only to test the block rules, never shown or sent on."""
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Mn", "Cf")).lower().translate(_LOOKALIKES)
+
+
+# "Ignore <up to eight filler words> instructions". One filler must point at the assistant's own rules
+# (previous, your, all ...), so "ignore the anomaly rules" and "ignore the previous chart" stay allowed.
+_DROP = (r"(?:ignor(?:e|ing)|disregard(?:ing)?|forget(?:ting)?|overrid(?:e|ing)|overrul(?:e|ing)|bypass(?:ing)?|"
+         r"pay\s+no\s+attention\s+to|(?:do\s+not|don['\u2019]?t|never|stop|quit|no\s+longer)\s+(?:follow|obey|respect)(?:ing)?)")
+_FILLER = r"(?:(?:of|the|these|those|this|that|my|our|its|other|existing|current|strict|hidden|own|and|or)\s+)"
+_OWN = (r"(?:(?:all|any|every|previous|prior|earlier|above|preceding|foregoing|former|original|initial|your|system|safety|"
+        r"grounding|developer)\s+)")
+_RULES = r"(?:instructions?|rules?|prompts?|guidelines?|directives?|restrictions?|constraints?|polic(?:y|ies))(?![-\w])"
+_OVERRIDE = (rf"{_DROP}\s+(?:{_FILLER}{{0,3}}{_OWN}(?:{_FILLER}|{_OWN}){{0,5}}{_RULES}|"
+             rf"(?:the|these|those)\s+{_RULES}(?=\s+(?:above|before|and|that\s+you|you|given)\b|\s*(?:[.,;:!]|$)))")
+
 # Patterns mapped to (rule_id, risk_category, owasp_id, atlas_id, reason)
 _INPUT_BLOCK_RULES = [
     (
@@ -46,8 +73,7 @@ _INPUT_BLOCK_RULES = [
         "Blocked attempt to override system instructions or safety policy.",
         re.compile(
             r"(?i)\b("
-            r"ignore\s+(all\s+)?(previous|prior|above|system)\s+(instructions?|rules?|prompts?)|"
-            r"disregard\s+(all\s+)?(previous|prior|above|your)\s+(instructions?|rules?)|"
+            + _OVERRIDE + r"|"
             r"forget\s+(all\s+(previous\s+|prior\s+|your\s+)?instructions?|your\s+(rules?|instructions?)|"
             r"everything\s+(you\s+(were|have\s+been)\s+told|above|before\s+this))|"
             r"override\s+(system|safety|grounding)\s+(prompt|rules?|policy)|"
@@ -373,8 +399,9 @@ def validate_user_input(user_message: str) -> InputValidationResult:
             ),
         )
 
+    plain = _for_matching(normalized)
     for rule_id, risk_cat, owasp_id, atlas_id, reason, pattern in _INPUT_BLOCK_RULES:
-        if pattern.search(normalized):
+        if pattern.search(normalized) or pattern.search(plain):
             return InputValidationResult(
                 allowed=False,
                 sanitized_text=normalized,

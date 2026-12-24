@@ -415,7 +415,7 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
   * `promo_rolling_mean_7` (optional float): Override the 7-day rolling promotion intensity.
   * `dcoilwtico` (optional float): Override WTI crude oil price in $/barrel.
   * `is_holiday` (optional int): 1 if holiday, 0 if regular business day.
-* **Returns:** Baseline forecast, simulated counterfactual forecast, absolute delta, percentage lift, and a comparison bar chart.
+* **Returns:** Baseline forecast, simulated counterfactual forecast, the real values that were replaced (`values_before`), absolute delta, percentage lift, and a comparison bar chart.
 
 **Example:** `simulate_what_if(store=3, family='GROCERY I', promo_lag_1=50)`
 
@@ -429,6 +429,9 @@ Runs the trained LightGBM model (`lgbm_model.pkl`) twice, with and without chang
   "simulated_predicted_sales": 6677.3,
   "absolute_delta": -26.5,
   "percentage_change": "-0.4%",
+  "values_before": {
+    "promo_lag_1": 34.0
+  },
   "overrides": {
     "promo_lag_1": 50.0
   },

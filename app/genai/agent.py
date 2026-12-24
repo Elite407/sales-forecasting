@@ -487,6 +487,15 @@ def run_genai_agent(client, user_message, chat_contents=None,
     )
     return res["answer"], res["tool_log"], res["contents"]
 
+EXAMPLE_QUESTIONS = [
+    "What are the top 5 product categories by sales in Quito?",
+    # The store really had 29 that day, so this is a true increase (a test checks it).
+    "What if Store 1 GROCERY I had 60 items on promotion instead of 29?",
+    "How do LightGBM and SARIMA compare on national sales?",
+    "Scan the top 5 highest sales anomalies across the network",
+]
+
+
 def render_genai_tab(df, model):
     st.header("🤖 Conversational Demand Analyst")
     st.caption(
@@ -571,15 +580,9 @@ def render_genai_tab(df, model):
     # Example Query Chips
     # ---------------------------------------------------------
     st.markdown("**Try a question:**")
-    example_questions = [
-        "What are the top 5 product categories by sales in Quito?",
-        "What happens to Store 1 Groceries if promo items increase to 15?",
-        "How do LightGBM and SARIMA compare on national sales?",
-        "Scan the top 5 highest sales anomalies across the network",
-    ]
-    example_cols = st.columns(len(example_questions))
+    example_cols = st.columns(len(EXAMPLE_QUESTIONS))
     clicked_example = None
-    for col, q in zip(example_cols, example_questions):
+    for col, q in zip(example_cols, EXAMPLE_QUESTIONS):
         if col.button(q, use_container_width=True, key=f"genai_ex_{q[:20]}"):
             clicked_example = q
 
