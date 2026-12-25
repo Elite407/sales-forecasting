@@ -59,7 +59,7 @@ SHAP values are on the log scale because of the Tweedie objective, so read them 
 *   **Not for long forecasts.** Over one 338-day forecast it feeds on its own predictions and does worse than the seasonal naive.
 *   **One test year.** All results come from September 2016 to August 2017.
 *   **Ranges are slightly too narrow.** The app shows single forecasts. Ranges per store and family were tested: the 80% range covers 77.5% of days and the 95% range 93.4%.
-*   **Weak on fresh produce.** A 4-week weekday average forecasts PRODUCE better.
+*   **Weak on fresh produce.** Use the 4-week weekday average for PRODUCE: it was better on training days (11.4% against 17.0%) and on the test year (12.3% against 14.4%). Choosing per family lowers the total error from 15.5% to 15.2%, which is not statistically significant (p = 0.27). The choice per family is in `reports/family_choice_by_family.csv`.
 *   **Not refitted.** The model has not learned from the last 11 months of the data.
 *   **Slightly low on average.** The 16-day forecasts are about 1% too low.
 *   **Shocks.** It cannot foresee events such as the April 2016 earthquake.

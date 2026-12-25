@@ -70,7 +70,7 @@ In production GenAI, building a chat UI is trivial; proving accuracy and safety 
 
 | Capability | Current State | Production / Advanced Extension |
 | :--- | :--- | :--- |
-| **Forecasting Horizon** | Rolling 16-day forecasts for every model, plus one day ahead and 338 days | Direct model tested: no gain at 16 days, much better at 338 days (one forecast). Next: a separate choice per product family |
+| **Forecasting Horizon** | Rolling 16-day forecasts for every model, plus one day ahead and 338 days | Direct model tested: no gain at 16 days, much better at 338 days (one forecast). A choice per product family helps fresh produce; the total gain is small (15.5% to 15.2%, p = 0.27) |
 | **Uncertainty** | 95% intervals for ARIMA, SARIMA and Prophet; tested ranges per store and family for LightGBM, not yet in the app | Conformal prediction intervals ($P_{10}, P_{50}, P_{90}$) |
 | **Model Families** | ARIMA, SARIMA, Prophet, LightGBM | + Zero-Shot Foundation Model (Amazon Chronos-Bolt) |
 | **Explainability** | TreeExplainer SHAP (Global & Local) | Prediction explanations that compare two dates |

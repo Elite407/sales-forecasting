@@ -1,0 +1,55 @@
+{
+  "chosen_on": [
+    "2015-10-12",
+    "2016-09-11"
+  ],
+  "test_start": "2016-09-12",
+  "forecasts": 21,
+  "against_shipped_on_test": {
+    "per_store_and_family": {
+      "better_forecasts": 15,
+      "of": 21,
+      "p": 0.272
+    },
+    "national": {
+      "better_forecasts": 11,
+      "of": 21,
+      "p": 0.4761
+    }
+  },
+  "choice": {
+    "AUTOMOTIVE": "weekday_average",
+    "BABY CARE": "weekday_average",
+    "BEAUTY": "weekday_average",
+    "BEVERAGES": "lightgbm",
+    "BOOKS": "lightgbm",
+    "BREAD/BAKERY": "lightgbm",
+    "CELEBRATION": "weekday_average",
+    "CLEANING": "lightgbm",
+    "DAIRY": "lightgbm",
+    "DELI": "lightgbm",
+    "EGGS": "weekday_average",
+    "FROZEN FOODS": "lightgbm",
+    "GROCERY I": "lightgbm",
+    "GROCERY II": "lightgbm",
+    "HARDWARE": "weekday_average",
+    "HOME AND KITCHEN I": "lightgbm",
+    "HOME AND KITCHEN II": "lightgbm",
+    "HOME APPLIANCES": "weekday_average",
+    "HOME CARE": "lightgbm",
+    "LADIESWEAR": "weekday_average",
+    "LAWN AND GARDEN": "weekday_average",
+    "LINGERIE": "weekday_average",
+    "LIQUOR,WINE,BEER": "lightgbm",
+    "MAGAZINES": "lightgbm",
+    "MEATS": "lightgbm",
+    "PERSONAL CARE": "lightgbm",
+    "PET SUPPLIES": "lightgbm",
+    "PLAYERS AND ELECTRONICS": "weekday_average",
+    "POULTRY": "lightgbm",
+    "PREPARED FOODS": "lightgbm",
+    "PRODUCE": "weekday_average",
+    "SCHOOL AND OFFICE SUPPLIES": "lightgbm",
+    "SEAFOOD": "weekday_average"
+  }
+}

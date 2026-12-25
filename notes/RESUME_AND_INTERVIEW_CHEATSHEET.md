@@ -103,7 +103,11 @@ Every number here comes from the December 2026 retrain and can be checked in the
 
 ### 11. "Your 5.9% error is national. How good is one store?"
 
-> "Much less exact: 15.5% per store and product family at 16 days. In the national total, store errors partly cancel out. A 4-week average gets 17.7%, so my lead is 12% there, not 42%. And for fresh produce the simple average is better, so in production I would use it for that family, after testing the choice on training days."
+> "Much less exact: 15.5% per store and product family at 16 days. In the national total, store errors partly cancel out. A 4-week average gets 17.7%, so my lead is 12% there, not 42%. And for fresh produce the simple average is better: 12.3% against 14.4%."
+
+### 12. "What did you do about fresh produce?"
+
+> "I let training days choose for each family, LightGBM or the 4-week average, with a model that never saw those days. They clearly chose the average for produce, 19 of 21 forecasts. On the test year the total error went from 15.5% to 15.2%. That is not significant, p = 0.27, so I report it as a fix for produce, not as a better model. One caveat: I noticed the produce problem on the test year, so the gain may be slightly optimistic, even though the choice itself used only training days."
 
 ---
 
@@ -112,6 +116,7 @@ Every number here comes from the December 2026 retrain and can be checked in the
 | Numbers | File |
 | :--- | :--- |
 | Model errors | `reports/rolling_16day_benchmark.csv`, `reports/model_comparison_table.csv`, `reports/horizon_benchmark.csv` |
+| Forecast chosen per family | `reports/family_choice.json`, `reports/family_choice_by_family.csv` |
 | Error per store and family | `reports/store_family_16day_benchmark.csv`, `reports/store_family_16day_breakdown.csv` |
 | Significance tests, bias and intervals | `scripts/compare_multistep_models.py` |
 | Red-team results | `reports/eval_report.json`, `reports/EVAL_AND_SAFETY_REPORT.md` |

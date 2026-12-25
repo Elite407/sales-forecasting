@@ -52,6 +52,7 @@ national total. Written by `scripts/store_level_benchmark.py` to `reports/store_
 
 | Model, 16 days ahead | Error (WMAPE) | Bias | Beats 4-week average | National MAE |
 | :--- | ---: | ---: | ---: | ---: |
+| LightGBM or 4-week average, chosen per family | 15.2% | -0.2% | 19 of 21 | 48,415 |
 | **LightGBM (shipped)** | **15.5%** | -0.9% | 16 of 21 | 49,626 |
 | Average of shipped and direct | 15.6% | -2.2% | 17 of 21 | 57,096 |
 | LightGBM (direct) | 16.9% | -3.6% | 14 of 21 | 68,816 |
@@ -60,6 +61,10 @@ national total. Written by `scripts/store_level_benchmark.py` to `reports/store_
 
 - **The lead is real but smaller:** 12% below the 4-week average (p = 0.02), against 42% on national totals. LightGBM has the lower error for 73% of the series.
 - **Fresh produce is the weak spot:** for PRODUCE, 15% of all sales, the simple average is better (12.3% against 14.4%). It also wins for five very small families.
+- **Choosing per family fixes produce, but the total gain is small.** `scripts/family_choice.py` gives each family LightGBM or the 4-week average, whichever did better on the last 336 training days.
+  PRODUCE gets the average (better in 19 of 21 training forecasts). On the test year the total error falls from 15.5% to 15.2%, better in 15 of 21 forecasts, but this could be chance (p = 0.27).
+  Practically all of the gain is PRODUCE; the other 12 families that switched make up 1.9% of sales. The headline stays with LightGBM alone.
+  The produce problem was first seen on the test year, so this gain may be slightly optimistic, although the choice itself used only training days.
 - **A direct model did not help at 16 days.** It forecasts all 16 days at once and never reads its own forecasts. On training days, averaging it with the shipped model
   looked best (12.2% against 12.7%). On the test year that gain was gone (p = 0.74), so the shipped model stays.
 - ARIMA, SARIMA and Prophet were not scored per store at 16 days.
@@ -331,7 +336,7 @@ The `evals/` and `tests/` suites evaluate both the ML forecasting pipeline (data
 
 | Suite / Benchmark | Scope | Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **130 / 130 passed** |
+| **Pytest Suite (`tests/`)** | Pipeline, model, full dashboard, guardrails, checkers | **134 / 134 passed** |
 | **Offline Red-Team (`n=24`)** | OWASP LLM Top 10 / MITRE ATLAS | **24 of 24 blocked** (95% CI: `[0.862, 1.000]`). On the 12 tool attacks that also ran without guardrails, 9 got through before and 0 after |
 | **Normal Questions (`n=25`)** | Golden dataset prompts through the input filter | **0 blocked by mistake** |
 | **Input Filter Near-Misses** | 32 harmless questions that use risky words, and 36 attacks | **0 harmless blocked, 0 attacks missed** (the rules were adjusted on these same lists). On fresh wordings: 10 of 15 attacks blocked, 0 of 16 harmless questions blocked |

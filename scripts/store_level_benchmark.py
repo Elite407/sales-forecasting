@@ -165,14 +165,14 @@ def wmape(actual, predicted) -> float:
     return float(np.abs(predicted - actual).sum() / actual.sum() * 100)
 
 
-def score_table(actual: np.ndarray, forecasts: dict[str, np.ndarray]) -> pd.DataFrame:
+def score_table(actual: np.ndarray, forecasts: dict[str, np.ndarray], names: dict[str, str] = NAMES) -> pd.DataFrame:
     """Error per store and family, plus the national error of the same forecasts."""
     by_origin = {k: np.abs(p - actual).mean(axis=(1, 2)) for k, p in forecasts.items()}
     by_series = {k: np.abs(p - actual).sum(axis=(0, 2)) for k, p in forecasts.items()}
     sells = actual.sum(axis=(0, 2)) > 0
     rows = []
     for k, p in forecasts.items():
-        row = {"Model": NAMES[k], "WMAPE": wmape(actual, p), "MAE": np.abs(p - actual).mean(),
+        row = {"Model": names[k], "WMAPE": wmape(actual, p), "MAE": np.abs(p - actual).mean(),
                "Bias_%": (p - actual).sum() / actual.sum() * 100}
         for b in BASELINES:
             diff = by_origin[k] - by_origin[b]

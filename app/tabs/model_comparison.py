@@ -1,9 +1,15 @@
+import json
+import os
+
+import pandas as pd
 import streamlit as st
 from ..data_loader import benchmark_summary, load_comparison, load_csv_artifact, load_rolling, top_two_sentence
-from ..config import COMPARISON_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG, STORE_LEVEL_PARTS_PATH, STORE_LEVEL_PATH
+from ..config import (COMPARISON_PATH, FAMILY_CHOICE_JSON_PATH, FAMILY_CHOICE_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG,
+                      STORE_LEVEL_PARTS_PATH, STORE_LEVEL_PATH)
 
 SHIPPED = "LightGBM (shipped, recursive)"
 AVERAGE = "4-week weekday average"
+PER_FAMILY = "Choice per family"
 
 
 def render_store_level():
@@ -11,6 +17,9 @@ def render_store_level():
     table, parts = load_csv_artifact(STORE_LEVEL_PATH), load_csv_artifact(STORE_LEVEL_PARTS_PATH)
     if table is None or parts is None:
         return
+    chosen = load_csv_artifact(FAMILY_CHOICE_PATH)
+    if chosen is not None:
+        table = pd.concat([chosen[chosen["Model"] == PER_FAMILY], table], ignore_index=True)
     st.subheader("The same forecasts, per store and product family")
     shown = table[["Model", "WMAPE", "Bias_%", "Beats_weekday_average"]].rename(columns={
         "WMAPE": "Error, % of sales", "Bias_%": "Bias, % of sales", "Beats_weekday_average": "Beats 4-week average"}).fillna({"Beats 4-week average": "–"})
@@ -23,6 +32,16 @@ def render_store_level():
         f"4-week average. The national error is lower because store errors partly cancel out. The simple average is better for "
         f"{len(worse)} of {len(families)} families, which make up {worse['share_of_sales_%'].sum():.0f}% of sales."
     )
+    if chosen is not None and os.path.exists(FAMILY_CHOICE_JSON_PATH):
+        with open(FAMILY_CHOICE_JSON_PATH, encoding="utf-8") as fh:
+            info = json.load(fh)
+        versus = info["against_shipped_on_test"]["per_store_and_family"]
+        averages = [f for f, c in info["choice"].items() if c == "weekday_average"]
+        st.caption(
+            f"*{PER_FAMILY}* uses the 4-week average for the {len(averages)} families where it did better on training days, and LightGBM for the rest. "
+            f"Its error is {error[PER_FAMILY]:.1f}%, lower than LightGBM alone in {versus['better_forecasts']} of {versus['of']} forecasts "
+            f"(p = {versus['p']:.2f}; above 0.05, the gain could be chance)."
+        )
     with st.expander("Error by product family, store type and days ahead"):
         st.dataframe(parts[["group", "value", "share_of_sales_%", "recursive_WMAPE", "weekday_average_WMAPE"]].rename(columns={
             "group": "Split by", "value": "Value", "share_of_sales_%": "Share of sales, %",

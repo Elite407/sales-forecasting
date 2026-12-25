@@ -131,3 +131,5 @@ def test_dashboard_shows_the_store_level_results():
     assert not at.exception, [e.value for e in at.exception]
     error = pd.read_csv(rb.REPORTS / "store_family_16day_benchmark.csv").set_index("Model")["WMAPE"]
     assert any(f"off by {error[sb.NAMES['recursive']]:.1f}% of sales" in c.value for c in at.caption)
+    chosen = pd.read_csv(rb.REPORTS / "family_choice_benchmark.csv").set_index("Model")["WMAPE"]
+    assert any(f"Its error is {chosen['Choice per family']:.1f}%" in c.value for c in at.caption)

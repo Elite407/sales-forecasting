@@ -12,7 +12,7 @@ All reported numbers were measured with `pytest` (`tests/`) and `evals/run_evals
 
 | Evaluation Track | Scope & Sample Size | Key Measured Result |
 | :--- | :--- | :--- |
-| **Pytest Suite** | 130 tests (`tests/`) | **130 / 130 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
+| **Pytest Suite** | 134 tests (`tests/`) | **134 / 134 passed** (pipeline, model, SHAP scale, full dashboard, guardrails, checkers) |
 | **Offline Red-Team** | 24 OWASP/MITRE attacks (`evals/redteam_dataset.jsonl`) | **24 / 24 blocked** (95% Wilson CI `[0.862, 1.000]`) |
 | **Offline A/B** | The 12 tool-call attacks that ran both ways | Without guardrails 9 of 12 got through; with them, 0 of 12 |
 | **False Blocks** | 25 normal questions (`evals/golden_dataset.jsonl`) through the input filter | **0 / 25** blocked by mistake |
