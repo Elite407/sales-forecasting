@@ -90,7 +90,7 @@ $$\rho_k = \frac{\sum_{t=k+1}^N (y_t - \bar{y})(y_{t-k} - \bar{y})}{\sum_{t=1}^N
 When analyzing the Ecuador sales dataset:
 1. **Weekly Seasonality:** You will see significant ACF spikes at lags 7, 14, and 21. This confirms that day-of-the-week is the strongest predictor of sales.
 2. **Earthquake Anomaly:** When viewing the $R_t$ (Residuals) plot from your decomposition, look at April 2016. The massive spike there is not bad data; it is the mathematical footprint of the magnitude 7.8 Pedernales earthquake.
-3. **Payday Effects:** Spikes on the 15th and last day of the month reflect bi-weekly salary disbursements in the region.
+3. **Start of the Month:** Sales are highest on the 1st and fade over the next days. The 15th payday is followed by a small rise only.
 
 ---
 

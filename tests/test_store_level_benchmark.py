@@ -175,3 +175,12 @@ def test_dashboard_shows_the_store_level_results():
     assert any(f"off by {error[sb.NAMES['recursive']]:.1f}% of sales" in c.value for c in at.caption)
     chosen = pd.read_csv(rb.REPORTS / "family_choice_benchmark.csv").set_index("Model")["WMAPE"]
     assert any(f"Its error is {chosen['Choice per family']:.1f}%" in c.value for c in at.caption)
+
+
+def test_the_app_shows_how_far_the_headline_moves_between_training_runs():
+    from app.tabs.model_comparison import stability_note
+
+    runs = pd.read_csv(rb.REPORTS / "model_stability.csv")
+    kept = runs[runs["shut_store_rule"]]["National_MAE"]
+    note = stability_note(86238.3)
+    assert f"{kept.min():,.0f}" in note and f"{kept.max():,.0f}" in note and "19% below" in note

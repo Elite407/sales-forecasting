@@ -68,7 +68,7 @@ GENAI_KNOWLEDGE_BASE = [
 
     "Public sector wages in Ecuador are paid on the 15th and on the last day of "
     "each month (the 'quincena' paydays). The two are followed by very different days: national sales are about 28% higher "
-    "on the 1st than mid-month and fade back over the next days, but only about 7% higher on the 16th. The data cannot say how much of the "
+    "on the 1st than mid-month and fade back over the next days, but only about 6% higher on the 16th. The data cannot say how much of the "
     "rise on the 1st is wages and how much is people shopping at the start of a month.",
 
     "Ecuador has used the US dollar as its official currency since 2000, so sales "

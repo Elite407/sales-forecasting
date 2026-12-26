@@ -1,9 +1,12 @@
 Model,MAE,RMSE,MAPE,SMAPE,WMAPE,MASE,N_test_days,Notes
-LightGBM [National] - one-step,45016.2856,65698.782,5.0269,5.0379,5.3251,0.5447,338,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
+LightGBM [National] - one-step,45838.9283,67321.0065,5.1899,5.1984,5.4224,0.5546,338,"Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: compare it only with the other one-step rows."
+"SARIMA (1,0,1)(0,1,1)[7] (one-step)",62716.0507,99284.4155,7.0702,7.141,7.4188,0.7588,338,"National daily series. Sees true sales up to t-1, like the LightGBM one-step row."
 Prophet,81464.2176,107017.5269,17.8214,10.0214,9.6366,0.9856,338,"National daily series. Single 338-step forecast, no feedback."
+"ARIMA (7,1,0) (one-step)",84719.9846,122949.5225,12.3359,9.9713,10.0217,1.025,338,"National daily series. Sees true sales up to t-1, like the LightGBM one-step row."
+4-week weekday average (one-step),86195.9385,135984.5294,39.0476,9.9884,10.1963,1.0429,338,"Mean of the same weekday in the last four weeks, closed days left out."
 "Seasonal Naive (multi-step, frozen origin)",104951.2543,151867.7219,36.0129,12.6862,12.4149,1.2698,338,Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.
+"Seasonal Naive (one-step, y[t-7])",105002.0508,157688.1087,42.158,11.9963,12.4209,1.2704,338,Repeats the same weekday last week (a closed day is replaced by the week before).
 "SARIMA (1,0,1)(0,1,1)[7]",107762.1666,148840.0351,11.6726,12.6763,12.7474,1.3038,338,"National daily series. Single 338-step forecast, no feedback."
-"Seasonal Naive (one-step, y[t-7])",108365.0628,170483.8765,12.0722,13.1628,12.8187,1.3111,338,Repeats the same weekday last week. THE baseline every forecast must beat.
 "ARIMA (7,1,0)",132986.7311,183859.9655,16.1676,15.7273,15.7313,1.609,338,"National daily series. Single 338-step forecast, no feedback."
 "Naive (one-step, y[t-1])",165347.3879,227751.1658,45.5981,19.7532,19.5593,2.0005,338,Repeats yesterday. One-step information set.
-LightGBM [National] - recursive multi-step,194830.3559,220686.0525,23.6053,20.7139,23.0469,2.3573,338,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
+LightGBM [National] - recursive multi-step,191967.471,217339.3339,23.3028,20.5545,22.7083,2.3226,338,"Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."

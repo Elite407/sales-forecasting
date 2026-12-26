@@ -49,6 +49,8 @@ def render(df, model):
                 st.markdown(f"**{title}**")
                 st.markdown(f"- **Lowest MAE**: {row['mae']:,.0f} units/day ({row['wmape']:.1f}% WMAPE), {row['model'].split(' - ')[0]}")
                 st.markdown(f"- **Seasonal naive**: {row['seasonal_naive_mae']:,.0f} units/day ({row['change_vs_naive_pct']:+.1f}%)")
+                if title == "One day ahead":
+                    st.markdown(f"- **{row['runner_up'].split(' (')[0]}**, the closest model: {row['runner_up_mae']:,.0f} units/day ({row['change_vs_runner_up_pct']:+.1f}%)")
                 if "four_week_average_mae" in row:
                     st.markdown(f"- **4-week weekday average**, the stronger baseline: {row['four_week_average_mae']:,.0f} units/day ({row['change_vs_average_pct']:+.1f}%)")
 
@@ -104,7 +106,7 @@ def render(df, model):
             st.write(
                 "Ecuadorian public and private sector salaries disburse on the 15th and end of each month, "
                 "but the two paydays differ. Sales are about **28% higher on the 1st** than mid-month and fade over the next days, "
-                "and only about 7% higher on the 16th (same weekday and month)."
+                "and only about 6% higher on the 16th (same weekday and month)."
             )
 
     # ---------------------------------------------------------

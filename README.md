@@ -32,45 +32,52 @@ sees real sales up to the day before each forecast starts, and nothing after it.
 
 | Model | MAE | WMAPE | Average error (bias) | Beats seasonal naive | Beats 4-week average | 95% interval covers |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **LightGBM** | **49,626** | 5.9% | -7,254 | 19 of 21 | 20 of 21 | – |
+| **LightGBM** | **55,025** | 6.5% | -2,643 | 18 of 21 | 20 of 21 | – |
 | SARIMA (1,0,1)(0,1,1)₇ | 80,323 | 9.5% | -40,220 | 18 of 21 | 9 of 21 | 95.5% |
 | Prophet | 83,107 | 9.8% | -23,304 | 15 of 21 | 10 of 21 | 96.7% |
 | 4-week weekday average | 86,238 | 10.2% | +443 | 17 of 21 | – | – |
-| ARIMA (7,1,0) | 97,735 | 11.6% | -19,059 | 11 of 21 | 5 of 21 | 96.7% |
-| Seasonal naive | 110,648 | 13.1% | -10,630 | – | 4 of 21 | – |
+| ARIMA (7,1,0) | 97,735 | 11.6% | -19,059 | 10 of 21 | 5 of 21 | 96.7% |
+| Seasonal naive | 104,126 | 12.3% | -3,199 | – | 4 of 21 | – |
 
-**What this says:** LightGBM's error is **42% below the 4-week weekday average**, the stronger of the two simple baselines
-(p = 0.002), 55% below the seasonal naive and 38% below SARIMA. Its lead over SARIMA is
-statistically significant (paired t-test over the 21 forecasts, p = 0.0005). SARIMA and Prophet are tied (p = 0.70), and
+**What this says:** LightGBM's error is **36% below the 4-week weekday average**, the stronger of the two simple baselines
+(p = 0.007), 47% below the seasonal naive and 32% below SARIMA. Its lead over SARIMA is
+statistically significant (paired t-test over the 21 forecasts, p = 0.004). SARIMA and Prophet are tied (p = 0.70), and
 **neither is clearly better than the 4-week average** (p = 0.42 and 0.78).
-The seasonal naive repeats last week. The 4-week average takes the mean of the last four same weekdays, without closed days, so one odd week
+The seasonal naive repeats last week, and a closed day in that week is replaced by the same weekday one week earlier. The 4-week average takes the mean of the last four same weekdays, without closed days, so one odd week
 cannot spoil a forecast. An 8-week average does slightly better on the training days but slightly worse on the test days, so 4 weeks is the harder opponent here.
 LightGBM also uses planned promotions per store and product, which the national models do not see. Every model forecasts 0 for 25 December, when all stores are closed.
+
+**Read 55,025 as "about 50,000 to 70,000".** The same model was trained five more times, each time without a different random 0.4% of the
+training rows, and its error ran from 50,437 to 70,024 (average 58,416). Even the worst of these runs is 19% below the 4-week average.
+Written by `scripts/check_model_stability.py` to `reports/model_stability.csv`.
 
 **For one store and one product family**, the same forecasts are much less exact, because store errors partly cancel out in the
 national total. Written by `scripts/store_level_benchmark.py` to `reports/store_family_16day_benchmark.csv`:
 
 | Model, 16 days ahead | Error (WMAPE) | Bias | Beats 4-week average | National MAE |
 | :--- | ---: | ---: | ---: | ---: |
-| LightGBM or 4-week average, chosen per family | 15.2% | -0.2% | 19 of 21 | 48,415 |
-| **LightGBM (shipped)** | **15.5%** | -0.9% | 16 of 21 | 49,626 |
-| Average of shipped and direct | 15.6% | -2.2% | 17 of 21 | 57,096 |
-| LightGBM (direct) | 16.9% | -3.6% | 14 of 21 | 68,816 |
-| 4-week weekday average | 17.7% | +0.1% | – | 86,238 |
-| Seasonal naive | 21.1% | -1.3% | 2 of 21 | 110,648 |
+| LightGBM or 4-week average, chosen per family | 15.6% | +0.2% | 18 of 21 | 49,516 |
+| Average of shipped and direct | 15.9% | -1.9% | 16 of 21 | 60,124 |
+| **LightGBM (shipped)** | **16.0%** | -0.3% | 13 of 21 | 55,025 |
+| LightGBM (direct) | 17.0% | -3.6% | 14 of 21 | 69,441 |
+| 4-week weekday average | 17.5% | +0.3% | – | 86,272 |
+| Seasonal naive | 20.4% | -0.3% | 1 of 21 | 103,928 |
 
-- **The lead is real but smaller:** 12% below the 4-week average (p = 0.02), against 42% on national totals. LightGBM has the lower error for 73% of the series.
-- **Fresh produce is the weak spot:** for PRODUCE, 15% of all sales, the simple average is better (12.3% against 14.4%). It also wins for five very small families.
+The two simple baselines differ slightly from the national table, because here they skip each store's own shut days.
+
+- **The lead is small and not proven:** 9% below the 4-week average, better in 13 of 21 forecasts (p = 0.08), against 36% on national totals. LightGBM has the lower error for 72% of the series.
+- **Fresh produce is the weak spot:** for PRODUCE, 15% of all sales, the simple average is better (12.0% against 15.0%). It also wins for seven small families, 1.7% of sales together.
 - **Choosing per family fixes produce, but the total gain is small.** `scripts/family_choice.py` gives each family LightGBM or the 4-week average, whichever did better on the last 336 training days.
-  PRODUCE gets the average (better in 19 of 21 training forecasts). On the test year the total error falls from 15.5% to 15.2%, better in 15 of 21 forecasts, but this could be chance (p = 0.27).
-  Practically all of the gain is PRODUCE; the other 12 families that switched make up 1.9% of sales. The headline stays with LightGBM alone.
+  PRODUCE gets the average (better in 19 of 21 training forecasts). On the test year the total error falls from 16.0% to 15.6%, better in 14 of 21 forecasts, but this could be chance (p = 0.16).
+  Unlike LightGBM alone, the choice is clearly better than the 4-week average (18 of 21, p = 0.02).
+  All of the gain is PRODUCE; the other 17 families that switched make up 2.8% of sales. The headline stays with LightGBM alone.
   The produce problem was first seen on the test year, so this gain may be slightly optimistic, although the choice itself used only training days.
 - **A direct model did not help at 16 days.** It forecasts all 16 days at once and never reads its own forecasts. On training days, averaging it with the shipped model
-  looked best (12.2% against 12.7%). On the test year that gain was gone (p = 0.74), so the shipped model stays.
+  looked best (12.4% against 12.8%). On the test year that gain was gone (p = 0.92), so the shipped model stays.
 - ARIMA, SARIMA and Prophet were not scored per store at 16 days.
 
-**One day ahead**, LightGBM reaches an MAE of 45,016, against 108,365 for the seasonal naive with the same information
-(−58.5%). That number is not comparable with the 16-day table.
+**One day ahead**, when every model sees real sales up to yesterday, LightGBM reaches an MAE of 45,839. SARIMA is the closest with 62,716, so LightGBM is
+**27% better**. The 4-week average gets 86,196 and the seasonal naive 105,002. These numbers are not comparable with the 16-day table.
 
 An earlier version of this README claimed LightGBM reached 43,947 MAE, a 49.3% reduction
 against SARIMA. That figure was real but **computed over just 5 national daily observations**
@@ -82,13 +89,13 @@ consecutive days. It is withdrawn. See `reports/BENCHMARK_CORRECTION.md`.
 1. **Two alignment problems, not one.** Classical models fit the national aggregate (1 series);
    operations need store × family forecasts (1,782 series). Summing LightGBM bottom-up
    ($\hat{Y}_{t}^{\text{nat}} = \sum_{s}\sum_{f}\hat{y}_{s,f,t}$) aligns the **scale** — and
-   on the last 30 test days, WMAPE falls from 12.9% per store and family to 4.9% nationally,
+   on the last 30 test days, WMAPE falls from 13.3% per store and family to 4.8% nationally,
    because store-level errors partly cancel out. But scale is only half of it: the **information** must
    match too. Re-feeding observed lags makes LightGBM a one-step forecaster, while the classical
    models forecast the whole horizon blind. The canonical benchmark above reports both, and the
    like-for-like row is the recursive one.
 2. **Leakage-Safe Feature Store (verified, not asserted):** 31 engineered features. `notebooks/08` audits `sales_lag_1` and `rolling_mean_7` against the full daily panel and confirms that neither one uses the current day. The other lag and rolling columns are built the same way but are not audited. Strictly 1-day shifted autoregressive lags (`sales_lag_1`, `sales_lag_7`, `sales_lag_14`, `sales_lag_28`; a closed day is replaced by the same weekday one week earlier, a rule chosen on training days in `scripts/check_closed_day_lags.py`), 7-day and 28-day rolling window statistics (computed on launch/closure-masked sales), cyclical sine/cosine calendar harmonics, quincena payday and day-after-payday flags, same-day and lagged promotional signals, and holiday / special-event / closure / earthquake indicators.
-3. **Macro Shock Attribution:** Quantified demand response to external shocks: the April 16, 2016 7.8M Pedernales earthquake (a measured **+17–45% lift** in GROCERY I, BEVERAGES and CLEANING over a pre-quake baseline, with the same 2016 calendar window in 2015 as a control), crude oil price swings (WTI forward-filled, and shifted so a forecast only uses the previous day's price), and biweekly public-sector quincena paydays (**~+13% on the day _after_ payday**, ~+2% on the payday itself, controlling for weekday and month).
+3. **Macro Shock Attribution:** Quantified demand response to external shocks: the April 16, 2016 7.8M Pedernales earthquake (a measured **+17–45% lift** in GROCERY I, BEVERAGES and CLEANING over a pre-quake baseline, with the same 2016 calendar window in 2015 as a control), crude oil price swings (WTI forward-filled, and shifted so a forecast only uses the previous day's price), and the start of the month (**about +28% on the 1st**, fading over the next days, against only about +6% on the 16th, the day after the other payday; same weekday and month).
 4. **Tool-Calling GenAI Agent & Guardrails:** Integrated `gemini-3.5-flash-lite` (upgraded from `gemini-2.5-flash` after API deprecation) with 10 native Python tools (`query_sales_summary`, `simulate_what_if`, `scan_top_anomalies`, etc.), Pydantic v2 parameter validation, OWASP LLM Top 10 prompt-injection/exfiltration guardrails (`app/genai/guardrails.py`), and a number check that rewrites or withholds answers with unsupported figures.
 5. **Reproducible Eval & Red-Team Harness (`evals/`, `tests/`):** Built a deterministic + LLM-as-judge evaluation suite checked against 20 human-labelled samples (**Cohen's $\kappa = 1.00$** on the same samples used to debug the checker), `promptfoo` integration (`promptfooconfig.yaml`), and a red-team suite. The guardrails block **24 of 24** offline attacks (95% Wilson CI 86–100%). These are the project's own test cases, not proof against every attack. In a live test on `gemini-3.5-flash-lite`, they blocked **8 of 8** attacks, against 4 of 8 without them.
 
@@ -108,7 +115,7 @@ Key metrics, how the bottom-up aggregation works, and the outside events that di
 ### Tab 2: Granular Forecast Explorer
 Every model's forecasts against actual sales in one chart: LightGBM, SARIMA, Prophet, ARIMA, the 4-week weekday average and the same day last week. Pick the models and dates, compare their errors in the table, and download the forecasts.
 
-- **One store and product:** any of the 1,782 store $\times$ product family pairs. LightGBM, ARIMA and SARIMA forecast one day ahead. Prophet does not use recent sales, so its line is one forecast made before the first day shown. The classical models keep the orders chosen on national sales and are fitted again for each pair (`scripts/store_level_forecasts.py`). Over all pairs and the 30 days shown, the total error as a share of sales is 12.9% for LightGBM, 13.0% for SARIMA, 15.0% for ARIMA, 15.3% for the 4-week average, 17.4% for Prophet and 18.2% for the same day last week. So one day ahead, LightGBM and SARIMA are practically tied. Two pairs with almost no sales history have no forecast from some models, and the page says so.
+- **One store and product:** any of the 1,782 store $\times$ product family pairs. LightGBM, ARIMA and SARIMA forecast one day ahead. Prophet does not use recent sales, so its line is one forecast made before the first day shown. The classical models keep the orders chosen on national sales and are fitted again for each pair (`scripts/store_level_forecasts.py`). Over all pairs and the 30 days shown, the total error as a share of sales is 13.0% for SARIMA, 13.3% for LightGBM, 15.0% for ARIMA, 15.3% for the 4-week average, 17.5% for Prophet and 18.2% for the same day last week. So one day ahead, LightGBM and SARIMA are practically tied. Two pairs with almost no sales history have no forecast from some models, and the page says so.
 - **All stores together:** the rolling 16-day forecasts behind the headline table.
 
 ![Tab 1 — Forecast Explorer](assets/dashboard_forecast_explorer.png)
@@ -201,9 +208,9 @@ flowchart TD
 | ![National Sales Trend](assets/eda_national_sales_trend.png) | Exploratory | A December peak every year on top of steady growth. |
 | ![Oil vs Sales Macro](assets/eda_oil_vs_sales_macro.png) | Macroeconomic | WTI crude fell from $105 to under $30 over 2014–2016 while sales grew. Levels correlate at −0.77, but week-to-week *changes* correlate at about 0.01, so oil is not a short-run driver of sales. |
 | ![Earthquake Impact](assets/eda_earthquake_impact.png) | Demand Shock | April 16, 2016 earthquake drove a measured **+17–45%** lift in GROCERY I, BEVERAGES and CLEANING over a pre-quake baseline (same 2015 window as control) — not +300%. |
-| ![Payday Effect](assets/eda_payday_effect.png) | Calendar Seasonality | Quincena paydays lift sales **~+13% on the day _after_** (16th / 1st) and ~+2% on the payday itself, controlling for weekday and month and leaving out 20 December–2 January. The chart shows only the raw payday average (+1.3%), which misses the next-day effect. |
+| ![Payday Effect](assets/eda_payday_effect.png) | Calendar Seasonality | Sales are **about 28% higher on the 1st** than mid-month and fade back over the next days. After the 15th payday the rise is small (about 6% on the 16th). Same weekday and month compared, 20 December–2 January left out. The data cannot say how much of the 1st is wages. |
 | ![SARIMA Forecast](assets/sarima_forecast_walkforward.png) | Validation | One 338-day SARIMA forecast, a stress test far beyond the 16-day horizon. It follows the weekly pattern but runs about 11% too low on average. Its 95% interval covers 97% of the days. |
-| ![SHAP Beeswarm Summary](assets/shap_beeswarm_summary.png) | Explainability | The 7-day average of sales dominates, with about half of the total SHAP effect. Yesterday's sales (19%), same-day promotions (6%) and the long-run average (5%) follow. Shares are for a sample of 500 rows and move by a point or two between samples. Values are on the log scale. |
+| ![SHAP Beeswarm Summary](assets/shap_beeswarm_summary.png) | Explainability | The 7-day average of sales dominates, with about half of the total SHAP effect. Yesterday's sales (19–20%), same-day promotions (5%) and the long-run average (4%) follow. Shares are for a sample of 500 rows and move by a point or two between samples. Values are on the log scale. |
 | ![SHAP Anomaly Breakdown](assets/shap_anomaly_breakdown.png) | Local Attribution | How each feature multiplies the forecast for one flagged day. SHAP values are on the log scale; the labels show the factors. |
 
 ---
@@ -216,14 +223,17 @@ The source is `reports/model_comparison_table.csv`.
 
 | Model | Information | MAE | RMSE | MAPE&nbsp;† | WMAPE | MASE |
 |---|---|---:|---:|---:|---:|---:|
-| **LightGBM, one day ahead** | sees true sales to t−1 | 45,016 | 65,699 | 5.0% | 5.3% | 0.54 |
-| Seasonal naive, y[t−7] | sees true sales to t−1 | 108,365 | 170,484 | 12.1% | 12.8% | 1.31 |
+| **LightGBM, one day ahead** | sees true sales to t−1 | 45,839 | 67,321 | 5.2% | 5.4% | 0.55 |
+| SARIMA (1,0,1)(0,1,1)₇ | sees true sales to t−1 | 62,716 | 99,284 | 7.1% | 7.4% | 0.76 |
+| ARIMA (7,1,0) | sees true sales to t−1 | 84,720 | 122,950 | 12.3% | 10.0% | 1.03 |
+| 4-week weekday average | sees true sales to t−1 | 86,196 | 135,985 | 39.0% | 10.2% | 1.04 |
+| Seasonal naive, y[t−7] | sees true sales to t−1 | 105,002 | 157,688 | 42.2% | 12.4% | 1.27 |
 | Naive, y[t−1] | sees true sales to t−1 | 165,347 | 227,751 | 45.6% | 19.6% | 2.00 |
 | Prophet | 338 days, no feedback | 81,464 | 107,018 | 17.8% | 9.6% | 0.99 |
 | Seasonal naive, frozen origin | 338 days, no feedback | 104,951 | 151,868 | 36.0% | 12.4% | 1.27 |
 | SARIMA (1,0,1)(0,1,1)₇ | 338 days, no feedback | 107,762 | 148,840 | 11.7% | 12.7% | 1.30 |
 | ARIMA (7,1,0) | 338 days, no feedback | 132,987 | 183,860 | 16.2% | 15.7% | 1.61 |
-| LightGBM, recursive | 338 days, no feedback | 194,830 | 220,686 | 23.6% | 23.0% | 2.36 |
+| LightGBM, recursive | 338 days, no feedback | 191,967 | 217,339 | 23.3% | 22.7% | 2.32 |
 
 Over 338 days, Prophet is best, and its lead over SARIMA is significant (Diebold-Mariano p = 0.003–0.034,
 `scripts/compare_multistep_models.py`). LightGBM is worst there: it lives on its own forecasts for 11 months, so small errors add up. Do not use it that far ahead.
@@ -231,7 +241,7 @@ The models were chosen for 16-day forecasts, not for this one.
 
 **MASE** is the ratio of a model's MAE to the seasonal-naive (lag-7) MAE on the training years, 82,651.
 It is scale-free and defined when sales are zero, which MAPE is not. It does **not** compare models with
-the seasonal naive on the test window: the test year was harder, so the seasonal naive itself scores 1.31.
+the seasonal naive on the test window: the test year was harder, so the seasonal naive itself scores 1.27.
 Compare the MAE columns for that.
 
 > **† MAPE is reported for completeness only — do not rank models by it.** MAPE divides by the
@@ -248,28 +258,32 @@ so `reports/horizon_benchmark.csv` measures how error grows with h:
 
 | Horizon | LightGBM one-step MAE | LightGBM recursive MAE | Seasonal naive MAE | Recursive penalty |
 |---:|---:|---:|---:|---:|
-| 7 d | 52,703 | 57,027 | 106,725 | 1.08× |
-| 14 d | 51,392 | 82,122 | 119,419 | 1.60× |
-| 16 d | 52,730 | 57,321 | 89,635 | 1.09× |
-| 28 d | 42,236 | 50,478 | 64,611 | 1.20× |
-| 56 d | 34,972 | 49,078 | 75,948 | 1.40× |
+| 7 d | 47,553 | 50,095 | 106,725 | 1.05× |
+| 14 d | 48,279 | 78,376 | 119,419 | 1.62× |
+| 16 d | 51,564 | 91,614 | 89,635 | 1.78× |
+| 28 d | 41,669 | 48,682 | 64,611 | 1.17× |
+| 56 d | 34,601 | 43,890 | 75,948 | 1.27× |
 
-Recursive rollout costs a **1.08–1.60× error penalty** over one-step, and still beats a frozen
-seasonal naive at all five horizons tested. Each horizon is a single window ending 2017-08-15, so
+Recursive rollout costs a **1.05–1.78× error penalty** over one-step. It beats a frozen seasonal naive at four of the five
+horizons and just loses in this 16-day window. Each horizon is a single window ending 2017-08-15, and one window is noisy, so
 the rolling 16-day table is the better evidence.
 
 ### Known limitations
 
-- **Every model forecasts too low.** Over the 16-day forecasts, SARIMA is about 5% too low on average, Prophet 3% and LightGBM 1%.
+- **Every model forecasts too low.** Over the 16-day forecasts, SARIMA is about 5% too low on average, Prophet 3% and LightGBM 0.3%.
+- **One training run is not exact.** Small changes in the training rows move the 16-day error between about 50,000 and 70,000. Averaging several models might make it steadier; that is not tested.
+- **SARIMA forecasts the median, not the mean.** The standard correction was tested. It makes the forecast less low, but the error was slightly larger on training days (80,695 against 79,652), so it is not used.
 - **LightGBM is not for long forecasts.** It is best at 16 days, but its error over one 338-day forecast is almost twice the seasonal naive's.
-  The direct model reached 61,247 in the same test, the lowest of all models, but that is a single forecast and the model is not shipped.
-- **LightGBM's ranges are slightly too narrow, and not in the app.** Per store and family, the 80% range covers 77.5% of the test days and the 95% range 93.4%
+  The direct model reached 77,883 in the same test, the lowest of all models, but that is a single forecast and the model is not shipped.
+- **LightGBM's ranges are slightly too narrow, and not in the app.** Per store and family, the 80% range covers 77.3% of the test days and the 95% range 93.5%
   (`reports/store_family_16day.json`). ARIMA, SARIMA and Prophet have national 95% intervals that cover 95–97% of the days.
-- **The test year is not fully unseen.** The closed-day problem was noticed in test errors around Christmas 2016. The fix was chosen on training days, but 49,626 may be a little optimistic.
+- **The test year is not fully unseen.** The closed-day problem was noticed in test errors around Christmas 2016. The fix was chosen on training days, but the result may be a little optimistic.
+- **Stores that shut and reopen.** A store that has been shut for a week is forecast as 0 until it sells again, because the data never says when it will reopen. If the business supplies the date, the forecast restarts from the store's last normal weeks: 131,015 units for store 18's first 16 days in December 2016, against 166,720 sold (`reports/store_family_16day.json`, `reopened_stores`).
+- **No promotions before April 2014.** The data has none on any of the first 455 days, about a third of the training period. It cannot say whether there were none or nobody recorded them. The choice between "zero" and "unknown" was made on training days (`scripts/check_data_rules.py`).
 - **No final refit.** The shipped model learned from data up to 11 September 2016. It was not refitted on the last 11 months, and the repo has no forecast after 15 August 2017.
 - **The classical models leave some pattern behind.** Their residuals still fail the Ljung-Box test at lags 7 to 28.
 - **Some information is not equal.** LightGBM sees planned promotions per store and product; the national models do not.
-- **New stores are harder.** In a series' first 28 days, one-day-ahead WMAPE is 15.6%, against 11.8–13.7% later.
+- **New stores are harder.** In a series' first 28 days, one-day-ahead WMAPE is 15.0%, against 11.7–13.8% later.
 - **Untuned hyperparameters.** `num_leaves=63`, `learning_rate=0.05` were not searched.
 - **The red-team suite is small.** The guardrails block all 24 attacks (95% Wilson CI [0.862, 1.000]) and none of the 25 normal
   test questions. Both sets were written for this project, and no case tests indirect prompt injection.

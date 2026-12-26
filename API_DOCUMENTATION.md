@@ -52,13 +52,13 @@ Returns the official model comparison table, providing head-to-head performance 
   "rolling_16_day_table": [
     {
       "Model": "LightGBM (bottom-up, recursive)",
-      "MAE": 49625.65,
-      "WMAPE": 5.8669,
-      "Bias": -7253.7,
-      "Beats_seasonal_naive": "19 of 21",
+      "MAE": 55025.23,
+      "WMAPE": 6.5052,
+      "Bias": -2643.41,
+      "Beats_seasonal_naive": "18 of 21",
       "p_vs_seasonal_naive": 0.0001,
       "Beats_4_week_average": "20 of 21",
-      "p_vs_4_week_average": 0.0016,
+      "p_vs_4_week_average": 0.0074,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
@@ -69,7 +69,7 @@ Returns the official model comparison table, providing head-to-head performance 
       "WMAPE": 9.496,
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
-      "p_vs_seasonal_naive": 0.0042,
+      "p_vs_seasonal_naive": 0.0038,
       "Beats_4_week_average": "9 of 21",
       "p_vs_4_week_average": 0.4224,
       "Interval_95_coverage": 95.5,
@@ -80,21 +80,21 @@ Returns the official model comparison table, providing head-to-head performance 
   ],
   "best_16_day": {
     "model": "LightGBM (bottom-up, recursive)",
-    "mae": 49625.65,
-    "seasonal_naive_mae": 110648.15,
-    "change_vs_seasonal_naive": "-55.2%",
+    "mae": 55025.23,
+    "seasonal_naive_mae": 104126.04,
+    "change_vs_seasonal_naive": "-47.2%",
     "four_week_average_mae": 86238.3,
-    "change_vs_four_week_average": "-42.5%"
+    "change_vs_four_week_average": "-36.2%"
   },
   "comparison_table": [
     {
       "Model": "LightGBM [National] - one-step",
-      "MAE": 45016.2856,
-      "RMSE": 65698.782,
-      "MAPE": 5.0269,
-      "SMAPE": 5.0379,
-      "WMAPE": 5.3251,
-      "MASE": 0.5447,
+      "MAE": 45838.9283,
+      "RMSE": 67321.0065,
+      "MAPE": 5.1899,
+      "SMAPE": 5.1984,
+      "WMAPE": 5.4224,
+      "MASE": 0.5546,
       "N_test_days": 338,
       "Notes": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows."
     },
@@ -113,9 +113,9 @@ Returns the official model comparison table, providing head-to-head performance 
   ],
   "best_one_step": {
     "model": "LightGBM [National] - one-step",
-    "mae": 45016.29,
-    "seasonal_naive_mae": 108365.06,
-    "change_vs_seasonal_naive": "-58.5%"
+    "mae": 45838.93,
+    "seasonal_naive_mae": 105002.05,
+    "change_vs_seasonal_naive": "-56.3%"
   },
   "best_multi_step": {
     "model": "Prophet",

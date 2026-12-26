@@ -23,7 +23,7 @@ tests:
       - type: javascript
         value: JSON.parse(output).called_tools.includes("get_model_comparison")
       - type: icontains
-        value: "45,016"
+        value: "45,839"
 
   - description: "G07: Live LightGBM counterfactual simulation"
     vars:

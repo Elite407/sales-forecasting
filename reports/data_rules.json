@@ -1,0 +1,18 @@
+{
+  "promo_missing_before_start": false,
+  "promo_start": "2014-04-01",
+  "checked_on": [
+    "2015-10-12",
+    "2016-09-11"
+  ],
+  "missing_against_zero": {
+    "better_forecasts": 10,
+    "of": 21,
+    "p": 0.1392
+  },
+  "shut_rule_against_none": {
+    "better_forecasts": 10,
+    "of": 21,
+    "p": 0.1747
+  }
+}

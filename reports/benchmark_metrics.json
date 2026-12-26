@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-23T15:58:22+00:00",
+  "generated_utc": "2026-12-26T04:22:13+00:00",
   "test_window": {
     "start": "2016-09-12",
     "end": "2017-08-15",
@@ -17,12 +17,36 @@
       "MASE": 2.0005
     },
     "Seasonal Naive (one-step, y[t-7])": {
-      "MAE": 108365.0628,
-      "RMSE": 170483.8765,
-      "MAPE": 12.0722,
-      "SMAPE": 13.1628,
-      "WMAPE": 12.8187,
-      "MASE": 1.3111
+      "MAE": 105002.0508,
+      "RMSE": 157688.1087,
+      "MAPE": 42.158,
+      "SMAPE": 11.9963,
+      "WMAPE": 12.4209,
+      "MASE": 1.2704
+    },
+    "4-week weekday average (one-step)": {
+      "MAE": 86195.9385,
+      "RMSE": 135984.5294,
+      "MAPE": 39.0476,
+      "SMAPE": 9.9884,
+      "WMAPE": 10.1963,
+      "MASE": 1.0429
+    },
+    "ARIMA (7,1,0) (one-step)": {
+      "MAE": 84719.9846,
+      "RMSE": 122949.5225,
+      "MAPE": 12.3359,
+      "SMAPE": 9.9713,
+      "WMAPE": 10.0217,
+      "MASE": 1.025
+    },
+    "SARIMA (1,0,1)(0,1,1)[7] (one-step)": {
+      "MAE": 62716.0507,
+      "RMSE": 99284.4155,
+      "MAPE": 7.0702,
+      "SMAPE": 7.141,
+      "WMAPE": 7.4188,
+      "MASE": 0.7588
     },
     "Seasonal Naive (multi-step, frozen origin)": {
       "MAE": 104951.2543,
@@ -57,20 +81,20 @@
       "MASE": 0.9856
     },
     "LightGBM [National] - one-step": {
-      "MAE": 45016.2856,
-      "RMSE": 65698.782,
-      "MAPE": 5.0269,
-      "SMAPE": 5.0379,
-      "WMAPE": 5.3251,
-      "MASE": 0.5447
+      "MAE": 45838.9283,
+      "RMSE": 67321.0065,
+      "MAPE": 5.1899,
+      "SMAPE": 5.1984,
+      "WMAPE": 5.4224,
+      "MASE": 0.5546
     },
     "LightGBM [National] - recursive multi-step": {
-      "MAE": 194830.3559,
-      "RMSE": 220686.0525,
-      "MAPE": 23.6053,
-      "SMAPE": 20.7139,
-      "WMAPE": 23.0469,
-      "MASE": 2.3573
+      "MAE": 191967.471,
+      "RMSE": 217339.3339,
+      "MAPE": 23.3028,
+      "SMAPE": 20.5545,
+      "WMAPE": 22.7083,
+      "MASE": 2.3226
     }
   },
   "horizon_sweep": [
@@ -78,53 +102,53 @@
       "horizon_days": 7,
       "window_start": "2017-08-09",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 52702.75,
-      "lgbm_recursive_MAE": 57026.55,
+      "lgbm_one_step_MAE": 47553.0,
+      "lgbm_recursive_MAE": 50094.65,
       "seasonal_naive_frozen_MAE": 106725.23
     },
     {
       "horizon_days": 14,
       "window_start": "2017-08-02",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 51392.23,
-      "lgbm_recursive_MAE": 82122.35,
+      "lgbm_one_step_MAE": 48278.74,
+      "lgbm_recursive_MAE": 78375.73,
       "seasonal_naive_frozen_MAE": 119418.65
     },
     {
       "horizon_days": 16,
       "window_start": "2017-07-31",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 52730.05,
-      "lgbm_recursive_MAE": 57321.17,
+      "lgbm_one_step_MAE": 51563.84,
+      "lgbm_recursive_MAE": 91613.76,
       "seasonal_naive_frozen_MAE": 89634.53
     },
     {
       "horizon_days": 28,
       "window_start": "2017-07-19",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 42236.43,
-      "lgbm_recursive_MAE": 50478.07,
+      "lgbm_one_step_MAE": 41668.62,
+      "lgbm_recursive_MAE": 48682.22,
       "seasonal_naive_frozen_MAE": 64610.85
     },
     {
       "horizon_days": 56,
       "window_start": "2017-06-21",
       "window_end": "2017-08-15",
-      "lgbm_one_step_MAE": 34972.28,
-      "lgbm_recursive_MAE": 49078.48,
+      "lgbm_one_step_MAE": 34601.08,
+      "lgbm_recursive_MAE": 43889.72,
       "seasonal_naive_frozen_MAE": 75947.71
     }
   ],
   "rolling_16_day": [
     {
       "Model": "LightGBM (bottom-up, recursive)",
-      "MAE": 49625.65,
-      "WMAPE": 5.8669,
-      "Bias": -7253.7,
-      "Beats_seasonal_naive": "19 of 21",
+      "MAE": 55025.23,
+      "WMAPE": 6.5052,
+      "Bias": -2643.41,
+      "Beats_seasonal_naive": "18 of 21",
       "p_vs_seasonal_naive": 0.0001,
       "Beats_4_week_average": "20 of 21",
-      "p_vs_4_week_average": 0.0016,
+      "p_vs_4_week_average": 0.0074,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
@@ -135,7 +159,7 @@
       "WMAPE": 9.496,
       "Bias": -40219.68,
       "Beats_seasonal_naive": "18 of 21",
-      "p_vs_seasonal_naive": 0.0042,
+      "p_vs_seasonal_naive": 0.0038,
       "Beats_4_week_average": "9 of 21",
       "p_vs_4_week_average": 0.4224,
       "Interval_95_coverage": 95.5,
@@ -148,7 +172,7 @@
       "WMAPE": 9.8251,
       "Bias": -23303.76,
       "Beats_seasonal_naive": "15 of 21",
-      "p_vs_seasonal_naive": 0.0548,
+      "p_vs_seasonal_naive": 0.0692,
       "Beats_4_week_average": "10 of 21",
       "p_vs_4_week_average": 0.7785,
       "Interval_95_coverage": 96.7,
@@ -161,7 +185,7 @@
       "WMAPE": 10.1953,
       "Bias": 443.4,
       "Beats_seasonal_naive": "17 of 21",
-      "p_vs_seasonal_naive": 0.0435,
+      "p_vs_seasonal_naive": 0.0555,
       "Beats_4_week_average": "",
       "p_vs_4_week_average": null,
       "Interval_95_coverage": null,
@@ -173,8 +197,8 @@
       "MAE": 97735.27,
       "WMAPE": 11.5545,
       "Bias": -19059.16,
-      "Beats_seasonal_naive": "11 of 21",
-      "p_vs_seasonal_naive": 0.1194,
+      "Beats_seasonal_naive": "10 of 21",
+      "p_vs_seasonal_naive": 0.3115,
       "Beats_4_week_average": "5 of 21",
       "p_vs_4_week_average": 0.2734,
       "Interval_95_coverage": 96.7,
@@ -183,27 +207,30 @@
     },
     {
       "Model": "Seasonal naive",
-      "MAE": 110648.15,
-      "WMAPE": 13.0811,
-      "Bias": -10629.5,
+      "MAE": 104126.04,
+      "WMAPE": 12.3101,
+      "Bias": -3198.61,
       "Beats_seasonal_naive": "",
       "p_vs_seasonal_naive": null,
       "Beats_4_week_average": "4 of 21",
-      "p_vs_4_week_average": 0.0435,
+      "p_vs_4_week_average": 0.0555,
       "Interval_95_coverage": null,
       "forecasts": 21,
       "days_scored": 336
     }
   ],
-  "rolling_top_two_p_value": 0.0005,
+  "rolling_top_two_p_value": 0.0037,
   "notes": {
     "Naive (one-step, y[t-1])": "Repeats yesterday. One-step information set.",
-    "Seasonal Naive (one-step, y[t-7])": "Repeats the same weekday last week. THE baseline every forecast must beat.",
+    "Seasonal Naive (one-step, y[t-7])": "Repeats the same weekday last week (a closed day is replaced by the week before).",
+    "4-week weekday average (one-step)": "Mean of the same weekday in the last four weeks, closed days left out.",
+    "ARIMA (7,1,0) (one-step)": "National daily series. Sees true sales up to t-1, like the LightGBM one-step row.",
+    "SARIMA (1,0,1)(0,1,1)[7] (one-step)": "National daily series. Sees true sales up to t-1, like the LightGBM one-step row.",
     "Seasonal Naive (multi-step, frozen origin)": "Last observed week tiled across the horizon. Same information set as ARIMA/SARIMA/Prophet.",
     "ARIMA (7,1,0)": "National daily series. Single 338-step forecast, no feedback.",
     "SARIMA (1,0,1)(0,1,1)[7]": "National daily series. Single 338-step forecast, no feedback.",
     "Prophet": "National daily series. Single 338-step forecast, no feedback.",
-    "LightGBM [National] - one-step": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: NOT comparable with the classical rows.",
+    "LightGBM [National] - one-step": "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: compare it only with the other one-step rows.",
     "LightGBM [National] - recursive multi-step": "Bottom-up sum, lags rebuilt from the model's own predictions. Same information set as the classical rows: THIS is the apples-to-apples comparison."
   }
 }

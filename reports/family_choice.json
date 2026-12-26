@@ -7,14 +7,14 @@
   "forecasts": 21,
   "against_shipped_on_test": {
     "per_store_and_family": {
-      "better_forecasts": 15,
+      "better_forecasts": 14,
       "of": 21,
-      "p": 0.272
+      "p": 0.1638
     },
     "national": {
-      "better_forecasts": 11,
+      "better_forecasts": 13,
       "of": 21,
-      "p": 0.4761
+      "p": 0.1391
     }
   },
   "choice": {
@@ -31,7 +31,7 @@
     "EGGS": "weekday_average",
     "FROZEN FOODS": "lightgbm",
     "GROCERY I": "lightgbm",
-    "GROCERY II": "lightgbm",
+    "GROCERY II": "weekday_average",
     "HARDWARE": "weekday_average",
     "HOME AND KITCHEN I": "lightgbm",
     "HOME AND KITCHEN II": "lightgbm",
@@ -41,15 +41,15 @@
     "LAWN AND GARDEN": "weekday_average",
     "LINGERIE": "weekday_average",
     "LIQUOR,WINE,BEER": "lightgbm",
-    "MAGAZINES": "lightgbm",
+    "MAGAZINES": "weekday_average",
     "MEATS": "lightgbm",
     "PERSONAL CARE": "lightgbm",
-    "PET SUPPLIES": "lightgbm",
+    "PET SUPPLIES": "weekday_average",
     "PLAYERS AND ELECTRONICS": "weekday_average",
     "POULTRY": "lightgbm",
-    "PREPARED FOODS": "lightgbm",
+    "PREPARED FOODS": "weekday_average",
     "PRODUCE": "weekday_average",
-    "SCHOOL AND OFFICE SUPPLIES": "lightgbm",
+    "SCHOOL AND OFFICE SUPPLIES": "weekday_average",
     "SEAFOOD": "weekday_average"
   }
 }
