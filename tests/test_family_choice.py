@@ -35,15 +35,16 @@ def test_the_model_for_the_choice_never_sees_the_days_it_is_judged_on(monkeypatc
     rng = np.random.default_rng(0)
     sales = rng.integers(1, 100, size=(4, 300)).astype(float)
     exog = {c: rng.random((4, 300)).astype(np.float32) for c in rb.MODEL_FEATURES if c not in rb.SALES_DERIVED}
+    exog["is_shut"] = np.zeros((4, 300), dtype=np.float32)
     closed, launched = np.zeros((4, 300), dtype=bool), np.ones((4, 300), dtype=bool)
     seen = []
     original = sb.recursive_training_rows
     monkeypatch.setattr(sb, "recursive_training_rows", lambda *a: seen.extend(a[-1]) or original(*a))
-    a = fc.fit_before(200, sales, launched, *sb.histories(sales, closed, launched), exog)
+    a = fc.fit_before(200, sales, launched, *rb.histories(sales, closed, launched, closed), exog)
     assert max(seen) == 199 and len(seen) == len(set(seen)) == 172
     changed = sales.copy()
     changed[:, 200:] = 9999
-    b = fc.fit_before(200, changed, launched, *sb.histories(changed, closed, launched), exog)
+    b = fc.fit_before(200, changed, launched, *rb.histories(changed, closed, launched, closed), exog)
     X = rng.random((50, len(rb.MODEL_FEATURES)))
     np.testing.assert_array_equal(a.predict(X), b.predict(X))
     assert len(dates) == 300

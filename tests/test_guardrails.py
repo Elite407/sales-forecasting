@@ -383,13 +383,13 @@ def _ask(contents, question, *replies):
 
 
 def test_follow_up_may_repeat_a_number_from_an_earlier_tool_result():
-    first = _ask([], "What is the best MAE?", ("get_model_comparison", {}), "LightGBM has a rolling MAE of 49,626.")
-    again = _ask(first["contents"], "Say that MAE again?", "The rolling MAE of LightGBM is 49,626.")
-    assert "49,626" in again["answer"] and not again["telemetry"]["blocked"]
+    first = _ask([], "What is the best MAE?", ("get_model_comparison", {}), "LightGBM has a rolling MAE of 55,025.")
+    again = _ask(first["contents"], "Say that MAE again?", "The rolling MAE of LightGBM is 55,025.")
+    assert "55,025" in again["answer"] and not again["telemetry"]["blocked"]
     assert again["telemetry"]["guardrail_events"] == [] and again["tool_log"] == []
     wrong = _ask(first["contents"], "Say that MAE again?", *["The rolling MAE of LightGBM is 48,111."] * 2)
     assert wrong["telemetry"]["blocked"] and "48,111" not in wrong["answer"]
-    wrong_model = _ask(first["contents"], "And SARIMA?", *["The rolling MAE of SARIMA is 49,626."] * 2)
+    wrong_model = _ask(first["contents"], "And SARIMA?", *["The rolling MAE of SARIMA is 55,025."] * 2)
     assert wrong_model["telemetry"]["blocked"]
 
 
@@ -426,8 +426,8 @@ def test_follow_up_works_in_the_chat_tab(monkeypatch):
 
     from app.genai import agent
 
-    client = _chat_client(("get_model_comparison", {}), "LightGBM has a rolling MAE of 49,626.",
-                          "The rolling MAE of LightGBM is 49,626.", *["The rolling MAE is 49,626."] * 2)
+    client = _chat_client(("get_model_comparison", {}), "LightGBM has a rolling MAE of 55,025.",
+                          "The rolling MAE of LightGBM is 55,025.", *["The rolling MAE is 55,025."] * 2)
     monkeypatch.setattr(agent, "get_genai_client", lambda key: client)
 
     def page():
@@ -443,7 +443,7 @@ def test_follow_up_works_in_the_chat_tab(monkeypatch):
     at.chat_input[0].set_value("Say that MAE again?").run()
     assert not at.exception
     last = at.session_state["genai_chat_history"][-1]
-    assert "49,626" in last["content"] and last["telemetry"]["guardrail_events"] == [] and last["tool_log"] == []
+    assert "55,025" in last["content"] and last["telemetry"]["guardrail_events"] == [] and last["tool_log"] == []
 
     next(b for b in at.button if "Clear Chat" in b.label).click().run()
     at.chat_input[0].set_value("Say that MAE again?").run()

@@ -1,5 +1,5 @@
 Model,WMAPE,MAE,Bias_%,Beats_weekday_average,p_vs_weekday_average,Series_better_than_weekday_average_%,Beats_last_week,p_vs_last_week,Series_better_than_last_week_%,National_MAE,National_WMAPE
-Choice per family,15.2345,72.3135,-0.2484,19 of 21,0.0069,49.6214,20 of 21,0.0001,94.2341,48414.7751,5.7237
-"LightGBM (shipped, recursive)",15.5431,73.7785,-0.8576,16 of 21,0.0207,72.8596,20 of 21,0.0001,90.6232,49625.6512,5.8669
-4-week weekday average,17.6767,83.9057,0.0524,,,,19 of 21,0.0137,90.9726,86238.2957,10.1953
-Seasonal naive,21.0997,100.1541,-1.2566,2 of 21,0.0137,9.0274,,,,110648.1519,13.0811
+Choice per family,15.5526,73.8234,0.2284,18 of 21,0.018,35.0612,20 of 21,0.0,93.244,49516.2503,5.8539
+"LightGBM (shipped, recursive)",15.9729,75.8184,-0.3125,13 of 21,0.0783,71.6948,20 of 21,0.0002,89.6913,55025.2289,6.5052
+4-week weekday average,17.538,83.2474,0.3078,,,,20 of 21,0.0088,91.9627,86271.693,10.1993
+Seasonal naive,20.4053,96.858,-0.3448,1 of 21,0.0088,8.0373,,,,103928.3891,12.2867

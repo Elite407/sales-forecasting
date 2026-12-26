@@ -1,0 +1,4 @@
+shut_store_rule,promotions_before_april_2014,trees,WMAPE,Bias_%,National_MAE
+False,zero,148,16.893,0.1363,61407.52
+True,zero,101,16.4652,0.5557,59730.34
+True,missing,500,17.3936,-2.2332,65530.6

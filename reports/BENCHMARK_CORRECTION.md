@@ -1,17 +1,17 @@
 # Benchmark Correction — Withdrawal of the 43,947 MAE Headline
 
-> **Superseded on 2026-12-23.** The models were retrained and the numbers below are the *previous*
+> **Superseded on 2026-12-23, retrained again on 2026-12-26.** The models were retrained and the numbers below are the *previous*
 > benchmark. The withdrawal of the 43,947 headline still stands. The retrain also removed two flaws:
 > LightGBM's training rows overlapped the test window in the updated notebook, and early stopping
 > used the test set. Current figures: `reports/rolling_16day_benchmark.csv`.
 >
 > | Model | Rolling 16-day MAE |
 > | :--- | ---: |
-> | LightGBM, recursive | 49,626 |
+> | LightGBM, recursive | 55,025 |
 > | SARIMA | 80,323 |
 > | Prophet | 83,107 |
 > | 4-week weekday average | 86,238 |
-> | Seasonal naive | 110,648 |
+> | Seasonal naive | 104,126 |
 >
 > Two statements below no longer hold: "SARIMA wins", and the "Still outstanding" list. The retrain
 > without test-set early stopping, the Tweedie objective, the significance test

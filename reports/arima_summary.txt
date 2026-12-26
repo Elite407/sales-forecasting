@@ -2,8 +2,8 @@
 ==============================================================================
 Dep. Variable:                  sales   No. Observations:                 1350
 Model:               SARIMAX(7, 1, 0)   Log Likelihood               -1642.927
-Date:                Wed, 23 Dec 2026   AIC                           3305.854
-Time:                        15:45:48   BIC                           3357.925
+Date:                Sat, 26 Dec 2026   AIC                           3305.854
+Time:                        04:13:55   BIC                           3357.925
 Sample:                    01-01-2013   HQIC                          3325.355
                          - 09-11-2016                                         
 Covariance Type:                  opg                                         

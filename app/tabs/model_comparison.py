@@ -5,11 +5,21 @@ import pandas as pd
 import streamlit as st
 from ..data_loader import benchmark_summary, load_comparison, load_csv_artifact, load_rolling, top_two_sentence
 from ..config import (COMPARISON_PATH, FAMILY_CHOICE_JSON_PATH, FAMILY_CHOICE_PATH, FEATURE_IMPORTANCE_IMG, PROPHET_IMG,
-                      STORE_LEVEL_PARTS_PATH, STORE_LEVEL_PATH)
+                      STABILITY_PATH, STORE_LEVEL_PARTS_PATH, STORE_LEVEL_PATH)
 
 SHIPPED = "LightGBM (shipped, recursive)"
 AVERAGE = "4-week weekday average"
 PER_FAMILY = "Choice per family"
+
+
+def stability_note(average_mae: float) -> str | None:
+    """How far the headline error moves when the same model is trained again on slightly different rows."""
+    runs = load_csv_artifact(STABILITY_PATH)
+    if runs is None:
+        return None
+    mae = runs.loc[runs["shut_store_rule"], "National_MAE"]
+    return (f"One training run is not exact: {len(mae)} more runs of the same LightGBM model, each without a different random 0.4% of the training rows, "
+            f"gave an MAE from {mae.min():,.0f} to {mae.max():,.0f}. The worst is still {100 * (1 - mae.max() / average_mae):.0f}% below the 4-week average.")
 
 
 def render_store_level():
@@ -26,10 +36,11 @@ def render_store_level():
     st.dataframe(shown.round(1), use_container_width=True, hide_index=True)
     error = table.set_index("Model")["WMAPE"]
     families = parts[parts["group"] == "family"]
+    lead = table.set_index("Model").loc[SHIPPED]
     worse = families[families["recursive_WMAPE"] > families["weekday_average_WMAPE"]]
     st.caption(
         f"For one store and one product family, 16-day forecasts are off by {error[SHIPPED]:.1f}% of sales, against {error[AVERAGE]:.1f}% for the "
-        f"4-week average. The national error is lower because store errors partly cancel out. The simple average is better for "
+        f"4-week average (better in {lead['Beats_weekday_average']} forecasts, p = {lead['p_vs_weekday_average']:.2f}). The national error is lower because store errors partly cancel out. The simple average is better for "
         f"{len(worse)} of {len(families)} families, which make up {worse['share_of_sales_%'].sum():.0f}% of sales."
     )
     if chosen is not None and os.path.exists(FAMILY_CHOICE_JSON_PATH):
@@ -56,6 +67,8 @@ def render():
         st.subheader("Headline: rolling 16-day forecasts")
         st.dataframe(load_rolling(), use_container_width=True, hide_index=True)
         st.caption(f"{roll['forecasts']} forecasts in a row over the test window, with the same past sales known to every model. {top_two_sentence(roll)}")
+        if note := stability_note(roll["four_week_average_mae"]):
+            st.caption(note)
         render_store_level()
         st.subheader("One day ahead, and one 338-day forecast")
         comp = load_comparison()

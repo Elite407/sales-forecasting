@@ -32,4 +32,4 @@ Classical statistical models (ARIMA, SARIMA, Prophet) are typically trained on a
 
 To put every model on the same scale, LightGBM's row-level predictions must be aggregated to the National level before computing error metrics (MAE, RMSE, MAPE) for head-to-head comparison against the classical baselines. Comparing row-level LightGBM errors directly to National-level ARIMA errors is a granularity mismatch that invalidates the evaluation.
 
-Matching the scale is not enough. One day ahead, LightGBM sees the previous day's real sales. The headline benchmark therefore uses rolling 16-day forecasts, where LightGBM has to reuse its own predictions and every model knows the same past sales: LightGBM 49,626 MAE, SARIMA 80,323, Prophet 83,107. See `reports/rolling_16day_benchmark.csv`.
+Matching the scale is not enough. One day ahead, LightGBM sees the previous day's real sales. The headline benchmark therefore uses rolling 16-day forecasts, where LightGBM has to reuse its own predictions and every model knows the same past sales: LightGBM 55,025 MAE, SARIMA 80,323, Prophet 83,107. See `reports/rolling_16day_benchmark.csv`.

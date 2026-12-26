@@ -51,12 +51,9 @@ BASELINES = ("weekday_average", "last_week")
 
 
 # ----------------------------------------------------------------------- direct model
-def histories(sales: np.ndarray, closed: np.ndarray, launched: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The two sales histories that rebuild_benchmark.py uses for lags and for rolling windows."""
-    lag_hist = np.where(launched, sales, np.nan)
-    roll_hist = np.where(closed, np.nan, lag_hist)
-    rb.replace_closed_days(lag_hist, closed, range(lag_hist.shape[1]))
-    return lag_hist, roll_hist
+def active(closed, launched, shut, o: int) -> np.ndarray:
+    """Series that can sell on day `o`, as far as anyone knows the day before: launched, and not in a long shutdown."""
+    return launched[:, o - 1] & ~rb.long_shut(closed, shut, o)
 
 
 def direct_features(lag_hist, roll_hist, exog, o: int, days: int = H, oil_from: int | None = None) -> np.ndarray:
@@ -82,7 +79,8 @@ def direct_features(lag_hist, roll_hist, exog, o: int, days: int = H, oil_from: 
 def direct_training_rows(sales, launched, lag_hist, roll_hist, exog, origins) -> tuple[np.ndarray, np.ndarray]:
     X, y = [], []
     for o in origins:
-        keep = np.tile(launched[:, o - 1], H)
+        shut = exog["is_shut"][:, o:o + H].T.ravel() == 1  # a shut store says nothing about demand (M92)
+        keep = np.tile(launched[:, o - 1], H) & ~shut
         X.append(direct_features(lag_hist, roll_hist, exog, o)[keep])
         y.append(sales[:, o:o + H].T.ravel()[keep])
     return np.vstack(X), np.concatenate(y)
@@ -94,7 +92,7 @@ def recursive_training_rows(sales, launched, lag_hist, roll_hist, exog, days) ->
     run_sum, run_n = np.cumsum(np.where(known, roll_hist, 0), axis=1), np.cumsum(known, axis=1)
     X, y = [], []
     for i in days:
-        keep = launched[:, i - 1]
+        keep = launched[:, i - 1] & (exog["is_shut"][:, i] != 1)
         f = rb.sales_features_at(lag_hist, roll_hist, i, run_sum[:, i - 1], run_n[:, i - 1])
         X.append(np.column_stack([f[c] if c in rb.SALES_DERIVED else exog[c][:, i]
                                   for c in rb.MODEL_FEATURES]).astype(np.float32)[keep])
@@ -115,48 +113,61 @@ def is_christmas(dates) -> np.ndarray:
     return np.asarray((d.month == 12) & (d.day == 25))
 
 
-def direct_forecast(model, lag_hist, roll_hist, exog, launched_at_origin, dates, o, days=H, oil_from=None) -> np.ndarray:
+def direct_forecast(model, lag_hist, roll_hist, exog, active_at_origin, dates, o, days=H, oil_from=None) -> np.ndarray:
     raw = model.predict(direct_features(lag_hist, roll_hist, exog, o, days, oil_from)).reshape(days, -1).T
-    p = np.where(launched_at_origin[:, None], np.clip(raw, 0, None), 0.0)
+    p = np.where(active_at_origin[:, None], np.clip(raw, 0, None), 0.0)
     p[:, is_christmas(dates[o:o + days])] = 0.0
     return p
 
 
-def baseline_forecasts(sales, closed, dates, o) -> dict[str, np.ndarray]:
-    """Per series, exactly what the national baselines do: last week, and the mean of the last four weeks."""
+def baseline_forecasts(lag_hist, roll_hist, active_at_origin, dates, o) -> dict[str, np.ndarray]:
+    """Per series: last week, and the mean of the last four same weekdays.
+
+    They read the same cleaned histories as LightGBM, so closed days (M93), shut stores (M92) and days before a
+    launch (M94) are not counted as zero sales. A weekday without any history gets the mean of the days there are.
+    """
     week = np.arange(H) % 7
-    seen = np.where(closed, np.nan, sales)[:, o - 28:o].reshape(len(sales), 4, 7)
-    out = {"last_week": sales[:, o - 7:o][:, week].copy(), "weekday_average": np.nanmean(seen, axis=1)[:, week]}
-    for p in out.values():
+    average, any_day = (rb._nan_mean_std(w)[0] for w in (
+        roll_hist[:, o - 28:o].reshape(-1, 4, 7).transpose(0, 2, 1).reshape(-1, 4), roll_hist[:, o - 28:o]))
+    average = average.reshape(-1, 7)
+    average = np.where(np.isnan(average), any_day[:, None], average)
+    out = {"last_week": lag_hist[:, o - 7:o][:, week], "weekday_average": average[:, week]}
+    for k, p in out.items():
+        out[k] = p = np.where(active_at_origin[:, None], np.nan_to_num(p), 0.0)
         p[:, is_christmas(dates[o:o + H])] = 0.0
     return out
 
 
 def rolling_forecasts(recursive_model, direct_model, dates, sales, exog, closed, launched, origins) -> dict[str, np.ndarray]:
     """name -> forecasts of shape (origins, series, 16 days)."""
-    lag_hist, roll_hist = histories(sales, closed, launched)
+    shut = exog["is_shut"] == 1
+    lag_hist, roll_hist = rb.histories(sales, closed, launched, shut)
     out = {k: [] for k in NAMES}
     for o in origins:
         mask = np.zeros(len(dates), dtype=bool)
         mask[o:o + H] = True
         rec = rb.forecast_series(recursive_model, dates, sales, exog, mask, recursive=True).to_numpy()
-        dir_ = direct_forecast(direct_model, lag_hist, roll_hist, exog, launched[:, o - 1], dates, o)
+        can_sell = active(closed, launched, shut, o)
+        dir_ = direct_forecast(direct_model, lag_hist, roll_hist, exog, can_sell, dates, o)
         for k, p in {"recursive": rec, "direct": dir_, "average": (rec + dir_) / 2,
-                     **baseline_forecasts(sales, closed, dates, o)}.items():
+                     **baseline_forecasts(lag_hist, roll_hist, can_sell, dates, o)}.items():
             out[k].append(p)
     return {k: np.stack(v) for k, v in out.items()}
 
 
 def chained_direct(model, dates, sales, exog, closed, launched, first) -> np.ndarray:
     """One forecast of the whole test period from a single start: 16 days at a time, each block reading the one before."""
+    shut = exog["is_shut"] == 1
+    can_sell = active(closed, launched, shut, first)
+    shut[:, first:] = rb.long_shut(closed, shut, first)[:, None]
     known = launched.copy()
     known[:, first:] = known[:, [first - 1]]
     hist = sales.copy()
     hist[:, first:] = np.nan
     for o in range(first, sales.shape[1], H):
         days = min(H, sales.shape[1] - o)
-        lag_hist, roll_hist = histories(hist, closed, known)
-        hist[:, o:o + days] = direct_forecast(model, lag_hist, roll_hist, exog, known[:, first - 1], dates, o, days, first)
+        lag_hist, roll_hist = rb.histories(hist, closed, known, shut)
+        hist[:, o:o + days] = direct_forecast(model, lag_hist, roll_hist, exog, can_sell, dates, o, days, first)
     return hist[:, first:]
 
 
@@ -246,7 +257,7 @@ def main() -> None:
     del panel
     assert (np.diff(pd.DatetimeIndex(dates)) == np.timedelta64(1, "D")).all(), "the panel must hold every calendar day"
     closed, launched = exog["is_closed"] == 1, np.cumsum(sales > 0, axis=1) > 0
-    lag_hist, roll_hist = histories(sales, closed, launched)
+    lag_hist, roll_hist = rb.histories(sales, closed, launched, exog["is_shut"] == 1)
 
     first = int(len(dates) * nm.TRAIN_SHARE)
     test_origins = list(range(first, len(dates) - H + 1, H))
@@ -295,7 +306,8 @@ def main() -> None:
               for k in CANDIDATES if k != "recursive"}
     print("\nAgainst the shipped model:", versus)
 
-    # The national error of the same forecasts must repeat the published one.
+    # LightGBM's national error must repeat the published one. The baselines may differ a little: here they are
+    # built per series, where shut stores and launches are known, and the published ones use the national total.
     published = pd.read_csv(rb.REPORTS / "rolling_16day_benchmark.csv").set_index("Model")["MAE"]
     ours = table.set_index("Model")["National_MAE"]
     check = {n: (round(float(ours[n]), 2), float(published[p])) for n, p in
@@ -319,6 +331,22 @@ def main() -> None:
     # --- 4. one forecast of the whole test period (M65) ------------------------------
     long = chained_direct(direct, dates, sales, exog, closed, launched, first)
     national, total = sales[:, first:].sum(axis=0), long.sum(axis=0)
+    # --- 5. what a supplied reopening date is worth (M92) ----------------------------
+    shut = exog["is_shut"] == 1
+    reopen = {}
+    for j, o in enumerate(test_origins):
+        for s in np.unique(keys["store_nbr"].to_numpy()[rb.long_shut(closed, shut, o)]):
+            m = keys["store_nbr"].to_numpy() == s
+            if sales[m, o:o + H].sum() == 0:
+                continue  # it stayed shut
+            mask = np.zeros(len(dates), dtype=bool)
+            mask[o:o + H] = True
+            told = rb.forecast_series(shipped, dates, sales, exog, mask, recursive=True, known_openings=True).to_numpy()
+            reopen[f"store {s}, 16 days from {pd.Timestamp(dates[o]).date()}"] = {
+                "sold": round(float(actual[j][m].sum())), "forecast": round(float(test["recursive"][j][m].sum())),
+                "forecast_with_reopening_date": round(float(told[m].sum()))}
+    print("\nStores that reopened during a forecast:", json.dumps(reopen, indent=2))
+
     long_scores = {"days": len(national), "direct_chained_national_MAE": round(float(np.abs(total - national).mean()), 2),
                    "direct_chained_national_WMAPE": round(wmape(national, total), 4)}
     print("\nOne long forecast:", long_scores)
@@ -331,7 +359,7 @@ def main() -> None:
         "against_shipped_on_test": versus, "ranges_on_test": coverage,
         "ranges_of_shipped_model": {"size_edges": ranges["recursive"]["edges"].round(4).tolist(), "horizon_bins": HORIZON_BINS,
                    "relative_error_quantiles": {k: v.round(4).tolist() for k, v in ranges["recursive"]["quantiles"].items()}},
-        "long_forecast": long_scores}, indent=2), encoding="utf-8")
+        "long_forecast": long_scores, "reopened_stores": reopen}, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

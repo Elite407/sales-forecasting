@@ -67,8 +67,9 @@ GENAI_KNOWLEDGE_BASE = [
     "affects sales, not the traditional date.",
 
     "Public sector wages in Ecuador are paid on the 15th and on the last day of "
-    "each month (the bi-monthly 'quincena'), which produces a recurring sales bump "
-    "of about 13% on the day after payday, and little on the payday itself.",
+    "each month (the 'quincena' paydays). The two are followed by very different days: national sales are about 28% higher "
+    "on the 1st than mid-month and fade back over the next days, but only about 6% higher on the 16th. The data cannot say how much of the "
+    "rise on the 1st is wages and how much is people shopping at the start of a month.",
 
     "Ecuador has used the US dollar as its official currency since 2000, so sales "
     "figures in this dataset are not affected by local currency devaluation risk "
@@ -96,8 +97,8 @@ GENAI_KNOWLEDGE_BASE = [
     "Historical baseline training covers 2013-2017.",
 
     "Corporación Favorita operates 54 stores across 22 Ecuadorian cities, grouped into 5 store "
-    "types (A, B, C, D, E) and 17 distinct operational clusters. Type A stores are large hypermarkets "
-    "in major metropolitan centers like Quito and Guayaquil.",
+    "types (A, B, C, D, E) and 17 distinct operational clusters. The nine Type A stores have the "
+    "highest sales per store: six are in Quito, and Ambato, Guayaquil and Manta have one each.",
 
     "The top selling product families in the network are GROCERY I, BEVERAGES, PRODUCE, "
     "CLEANING, and DAIRY, which together account for over 70% of total supermarket sales volume.",
@@ -124,7 +125,8 @@ def _benchmark_facts():
         f"Headline benchmark: {r['forecasts']} rolling 16-day forecasts, where every model knows the same past sales. National MAE, "
         f"lowest first: {ranking}. {top_two_sentence(r)} LightGBM also uses planned promotions, which the national models do not see.",
         f"One day ahead, LightGBM has MAE {b['one_step']['mae']:,.0f}, {abs(b['one_step']['change_vs_naive_pct']):.1f}% below the seasonal "
-        f"naive ({b['one_step']['seasonal_naive_mae']:,.0f}). It sees true sales up to yesterday, so this number is not comparable with "
+        f"naive ({b['one_step']['seasonal_naive_mae']:,.0f}) and {abs(b['one_step']['change_vs_runner_up_pct']):.1f}% below the next best model, "
+        f"{b['one_step']['runner_up'].replace(' (one-step)', '')} ({b['one_step']['runner_up_mae']:,.0f}). It sees true sales up to yesterday, so this number is not comparable with "
         "forecasts made further ahead.",
         "An earlier claim that LightGBM beat SARIMA by 49.3% was withdrawn: it averaged only five test days, and LightGBM saw the "
         "previous day's real sales while SARIMA did not.",

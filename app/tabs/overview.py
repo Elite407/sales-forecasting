@@ -49,6 +49,8 @@ def render(df, model):
                 st.markdown(f"**{title}**")
                 st.markdown(f"- **Lowest MAE**: {row['mae']:,.0f} units/day ({row['wmape']:.1f}% WMAPE), {row['model'].split(' - ')[0]}")
                 st.markdown(f"- **Seasonal naive**: {row['seasonal_naive_mae']:,.0f} units/day ({row['change_vs_naive_pct']:+.1f}%)")
+                if title == "One day ahead":
+                    st.markdown(f"- **{row['runner_up'].split(' (')[0]}**, the closest model: {row['runner_up_mae']:,.0f} units/day ({row['change_vs_runner_up_pct']:+.1f}%)")
                 if "four_week_average_mae" in row:
                     st.markdown(f"- **4-week weekday average**, the stronger baseline: {row['four_week_average_mae']:,.0f} units/day ({row['change_vs_average_pct']:+.1f}%)")
 
@@ -81,10 +83,10 @@ def render(df, model):
     
     with shock_col1:
         with st.container(border=True):
-            st.markdown("#### 🛢️ Oil Price Collapse (2014–2015)")
+            st.markdown("#### 🛢️ Oil Price Collapse (2014–2016)")
             st.caption("A long-run trend, not a short-run driver")
             st.write(
-                "WTI Crude dropped from **$105/bbl to $30/bbl** while sales kept growing. The two long-run "
+                "WTI Crude dropped from **above $105 in mid-2014 to below $30 in early 2016** while sales kept growing. The two long-run "
                 "trends run in opposite directions, but weekly changes are unrelated (correlation about 0.01)."
             )
 
@@ -99,12 +101,12 @@ def render(df, model):
 
     with shock_col3:
         with st.container(border=True):
-            st.markdown("#### 💵 Quincena Paydays (15th & EOM)")
-            st.caption("Biweekly Liquidity Influx")
+            st.markdown("#### 💵 Paydays and the Start of the Month")
+            st.caption("A strong 1st, a small rise after the 15th")
             st.write(
                 "Ecuadorian public and private sector salaries disburse on the 15th and end of each month, "
-                "lifting national sales by about **13% on the day after payday** and about 2% on the payday itself, "
-                "after controlling for weekday and month."
+                "but the two paydays differ. Sales are about **28% higher on the 1st** than mid-month and fade over the next days, "
+                "and only about 6% higher on the 16th (same weekday and month)."
             )
 
     # ---------------------------------------------------------

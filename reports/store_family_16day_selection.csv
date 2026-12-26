@@ -1,6 +1,6 @@
 Model,WMAPE,MAE,Bias_%,Beats_weekday_average,p_vs_weekday_average,Series_better_than_weekday_average_%,Beats_last_week,p_vs_last_week,Series_better_than_last_week_%,National_MAE,National_WMAPE
-LightGBM (average of both),12.2485,51.2406,1.6842,6 of 6,0.0586,68.1568,6 of 6,0.0015,89.0998,33517.7514,4.4961
-LightGBM (direct),12.3762,51.7747,1.5749,6 of 6,0.0668,66.3809,6 of 6,0.0018,88.7324,34322.4215,4.6041
-"LightGBM (shipped, recursive)",12.7283,53.2478,1.7935,5 of 6,0.1147,63.4415,6 of 6,0.0021,87.9363,34748.5486,4.6612
-4-week weekday average,14.2186,59.4822,1.2415,,,,5 of 6,0.0216,90.0796,60279.0826,8.0859
-Seasonal naive,17.7728,74.351,1.6135,1 of 6,0.0216,9.6754,,,,83981.624,11.2654
+LightGBM (average of both),12.3565,51.6924,1.8121,6 of 6,0.0334,68.0955,6 of 6,0.0014,89.3448,33539.1407,4.499
+LightGBM (direct),12.5774,52.6164,1.9615,6 of 6,0.0451,67.8506,6 of 6,0.0012,88.9161,35018.4594,4.6974
+"LightGBM (shipped, recursive)",12.7691,53.4185,1.6626,5 of 6,0.076,63.0129,6 of 6,0.0028,87.9363,34525.18,4.6313
+4-week weekday average,14.1176,59.0596,1.1405,,,,6 of 6,0.0107,91.733,60533.824,8.1201
+Seasonal naive,17.8738,74.7732,1.7144,0 of 6,0.0107,8.022,,,,83532.7354,11.2052

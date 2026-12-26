@@ -2,17 +2,22 @@ family,model,MAE,bias,WMAPE,converged,config,chosen
 arima,"ARIMA (7,1,0) raw",104609.61,-2182.22,13.44,True,"{""order"": [7, 1, 0], ""seasonal_order"": null, ""log"": false}",True
 arima,"ARIMA (7,1,0) log",106064.69,-8662.7,13.63,True,"{""order"": [7, 1, 0], ""seasonal_order"": null, ""log"": true}",False
 arima,"ARIMA (7,1,1) raw",106788.96,-3032.16,13.72,True,"{""order"": [7, 1, 1], ""seasonal_order"": null, ""log"": false}",False
+arima,"ARIMA (7,1,0) log+mean",107921.45,9224.22,13.87,True,"{""order"": [7, 1, 0], ""seasonal_order"": null, ""log"": true, ""mean"": true}",False
 arima,"ARIMA (7,1,1) log",108761.13,-7745.42,13.98,True,"{""order"": [7, 1, 1], ""seasonal_order"": null, ""log"": true}",False
+arima,"ARIMA (7,1,1) log+mean",110826.02,10795.91,14.24,True,"{""order"": [7, 1, 1], ""seasonal_order"": null, ""log"": true, ""mean"": true}",False
 arima,"ARIMA (2,1,2) log",137993.76,-10424.66,17.73,True,"{""order"": [2, 1, 2], ""seasonal_order"": null, ""log"": true}",False
+arima,"ARIMA (2,1,2) log+mean",141395.82,12669.05,18.17,True,"{""order"": [2, 1, 2], ""seasonal_order"": null, ""log"": true, ""mean"": true}",False
 arima,"ARIMA (2,1,2) raw",141611.69,5095.02,18.2,True,"{""order"": [2, 1, 2], ""seasonal_order"": null, ""log"": false}",False
 arima,"ARIMA (4,1,0) log",146764.31,-3730.72,18.86,True,"{""order"": [4, 1, 0], ""seasonal_order"": null, ""log"": true}",False
 arima,"ARIMA (4,1,0) raw",150731.96,8415.8,19.37,True,"{""order"": [4, 1, 0], ""seasonal_order"": null, ""log"": false}",False
-baseline,Seasonal naive,113545.22,-800.24,14.59,True,{},False
+arima,"ARIMA (4,1,0) log+mean",156139.62,45772.47,20.06,True,"{""order"": [4, 1, 0], ""seasonal_order"": null, ""log"": true, ""mean"": true}",False
+baseline,Seasonal naive,113183.83,7178.07,14.54,True,{},False
 prophet,Prophet + named national holidays,101726.03,33151.04,13.07,True,"{""mode"": ""multiplicative"", ""closures"": true, ""holidays"": true}",True
 prophet,Prophet + closure dates,103667.12,45753.44,13.32,True,"{""mode"": ""additive"", ""closures"": true, ""holidays"": false}",False
 prophet,Prophet + multiplicative seasonality,105734.16,33497.84,13.59,True,"{""mode"": ""multiplicative"", ""closures"": true, ""holidays"": false}",False
 prophet,Prophet basic additive,105935.39,43817.5,13.61,True,"{""mode"": ""additive"", ""closures"": false, ""holidays"": false}",False
 sarima,"SARIMA (1,0,1)(0,1,1)[7] log",79652.16,-21508.88,10.24,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true}",True
+sarima,"SARIMA (1,0,1)(0,1,1)[7] log+mean",80694.83,-8263.35,10.37,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""mean"": true}",False
 sarima,"SARIMA (1,0,1)(0,1,1)[7] raw",81124.43,37.6,10.42,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": false}",False
 sarima,"SARIMA (1,0,1)(0,1,1)[7] + growth + yearly log",84256.56,25123.72,10.83,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""growth"": true, ""yearly"": 3}",False
 sarima,"SARIMA (2,1,2)(1,1,1)[7] log",86447.27,6590.61,11.11,True,"{""order"": [2, 1, 2], ""seasonal_order"": [1, 1, 1, 7], ""log"": true}",False
@@ -20,9 +25,16 @@ sarima,"SARIMA (1,1,1)(0,1,1)[7] log",87036.8,6695.76,11.18,True,"{""order"": [1
 sarima,"SARIMA (2,1,1)(0,1,1)[7] log",87302.41,8785.23,11.22,True,"{""order"": [2, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true}",False
 sarima,"SARIMA (1,0,1)(0,1,1)[7] + growth log",89566.45,25462.32,11.51,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""growth"": true}",False
 sarima,"SARIMA (2,1,2)(1,1,1)[7] raw",89726.59,7725.4,11.53,True,"{""order"": [2, 1, 2], ""seasonal_order"": [1, 1, 1, 7], ""log"": false}",False
+sarima,"SARIMA (2,1,2)(1,1,1)[7] log+mean",89898.16,18184.17,11.55,True,"{""order"": [2, 1, 2], ""seasonal_order"": [1, 1, 1, 7], ""log"": true, ""mean"": true}",False
+sarima,"SARIMA (1,0,1)(0,1,1)[7] + growth + yearly log+mean",89936.39,37129.7,11.56,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""growth"": true, ""yearly"": 3, ""mean"": true}",False
 sarima,"SARIMA (2,1,1)(0,1,1)[7] raw",90556.58,8916.86,11.64,True,"{""order"": [2, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": false}",False
+sarima,"SARIMA (1,1,1)(0,1,1)[7] log+mean",90586.23,18391.88,11.64,True,"{""order"": [1, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""mean"": true}",False
 sarima,"SARIMA (1,1,1)(0,1,1)[7] raw",91000.78,8961.62,11.69,True,"{""order"": [1, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": false}",False
+sarima,"SARIMA (2,1,1)(0,1,1)[7] log+mean",91031.09,20336.03,11.7,True,"{""order"": [2, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""mean"": true}",False
+sarima,"SARIMA (1,0,1)(0,1,1)[7] + growth log+mean",95035.38,38283.74,12.21,True,"{""order"": [1, 0, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""growth"": true, ""mean"": true}",False
 sarima,"SARIMA (0,1,1)(0,1,1)[7] raw",100213.26,11005.7,12.88,True,"{""order"": [0, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": false}",False
 sarima,"SARIMA (0,1,1)(0,1,1)[7] log",101258.84,11053.4,13.01,True,"{""order"": [0, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true}",False
+sarima,"SARIMA (0,1,1)(0,1,1)[7] log+mean",105987.71,33771.65,13.62,True,"{""order"": [0, 1, 1], ""seasonal_order"": [0, 1, 1, 7], ""log"": true, ""mean"": true}",False
 sarima,"SARIMA (4,1,0)(2,1,0)[7] raw",127569.59,447.57,16.39,True,"{""order"": [4, 1, 0], ""seasonal_order"": [2, 1, 0, 7], ""log"": false}",False
 sarima,"SARIMA (4,1,0)(2,1,0)[7] log",133227.96,1823.48,17.12,True,"{""order"": [4, 1, 0], ""seasonal_order"": [2, 1, 0, 7], ""log"": true}",False
+sarima,"SARIMA (4,1,0)(2,1,0)[7] log+mean",134689.11,32747.01,17.31,True,"{""order"": [4, 1, 0], ""seasonal_order"": [2, 1, 0, 7], ""log"": true, ""mean"": true}",False

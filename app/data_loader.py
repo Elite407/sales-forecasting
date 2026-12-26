@@ -75,12 +75,16 @@ def benchmark_summary():
     def best_of(rows, naive_label):
         best = rows["MAE"].idxmin()
         naive = float(comp.loc[naive_label, "MAE"])
+        second = rows["MAE"].drop(best).idxmin()  # the naive baseline alone is easy to beat (M91)
         return {
             "model": str(best),
             "mae": float(rows.loc[best, "MAE"]),
             "wmape": float(rows.loc[best, "WMAPE"]),
             "seasonal_naive_mae": naive,
             "change_vs_naive_pct": (float(rows.loc[best, "MAE"]) / naive - 1) * 100,
+            "runner_up": str(second),
+            "runner_up_mae": float(rows.loc[second, "MAE"]),
+            "change_vs_runner_up_pct": (float(rows.loc[best, "MAE"]) / float(rows.loc[second, "MAE"]) - 1) * 100,
         }
 
     return {
