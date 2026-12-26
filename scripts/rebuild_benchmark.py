@@ -56,6 +56,9 @@ REPORTS = ROOT / "reports"
 MODELS = ROOT / "models"
 
 SEASONAL_PERIOD = 7
+LONG_SHUT = 7                       # a store shut for this many days in a row is expected to stay shut (M92)
+PROMO_START = "2014-04-01"          # first day with any promotion in the data (M96)
+DATA_RULES = REPORTS / "data_rules.json"
 
 MODEL_FEATURES = [
     "day_of_week", "month", "day_of_month", "is_weekend",
@@ -111,14 +114,19 @@ def seasonal_naive_mae_in_sample(train_series: np.ndarray, m: int = SEASONAL_PER
 
 
 # ----------------------------------------------------------------------- dense panel
-def build_dense_panel() -> pd.DataFrame:
+def promo_missing() -> bool:
+    """Are promotions before April 2014 "unknown" instead of 0? Decided on training days by scripts/check_data_rules.py."""
+    return bool(json.loads(DATA_RULES.read_text(encoding="utf-8"))["promo_missing_before_start"]) if DATA_RULES.exists() else False
+
+
+def build_dense_panel(unknown_promos: bool | None = None) -> pd.DataFrame:
     """Load the dense daily panel and rebuild every non-sales-derived feature.
 
     Feature definitions replicate notebooks/03_feature_engineering.ipynb exactly.
     """
     print("Loading dense panel (data/clean_merged.csv)...")
     wanted = {"date", "store_nbr", "family", "sales", "onpromotion",
-              "dcoilwtico", "is_holiday", "is_event", "is_closed"}
+              "dcoilwtico", "is_holiday", "is_event", "is_closed", "is_shut"}
     df = pd.read_csv(
         DATA / "clean_merged.csv",
         parse_dates=["date"],
@@ -155,6 +163,8 @@ def build_dense_panel() -> pd.DataFrame:
     df["dow_cos"] = np.cos(2 * np.pi * df["day_of_week"] / 7)
 
     # Promotional features (shift(1) first, exactly as in notebook 03)
+    if promo_missing() if unknown_promos is None else unknown_promos:
+        df["onpromotion"] = df["onpromotion"].where(df["date"] >= PROMO_START)
     grp = [df["store_nbr"], df["family_code"]]
     promo_shifted = df.groupby(["store_nbr", "family_code"])["onpromotion"].shift(1)
     df["promo_lag_1"] = promo_shifted
@@ -194,6 +204,7 @@ def panel_to_arrays(df: pd.DataFrame) -> tuple:
 
     sales = to_grid("sales")
     exog = {c: to_grid(c) for c in MODEL_FEATURES if c not in SALES_DERIVED}
+    exog["is_shut"] = to_grid("is_shut")  # not a model input: it only cleans the sales history
 
     if np.isnan(sales).any():
         raise ValueError("panel is not dense: missing (series, date) sales cells")
@@ -209,6 +220,23 @@ def replace_closed_days(hist: np.ndarray, closed: np.ndarray, days) -> None:
         if i >= 7:
             week_ago = hist[:, i - 7]
             hist[:, i] = np.where(closed[:, i] & ~np.isnan(week_ago) & ~np.isnan(hist[:, i]), week_ago, hist[:, i])
+
+
+def histories(sales: np.ndarray, closed: np.ndarray, launched: np.ndarray, shut: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The sales histories behind the lags and behind the rolling windows, exactly as in notebook 03.
+
+    Both are NaN before a series' first sale. On a day the whole store was shut (M92), both hold the same weekday
+    one week earlier, so a reopened store starts from its last normal weeks. National closure days get the same
+    value in the lags, and are left out of the windows.
+    """
+    lag_hist = np.where(launched, sales, np.nan)
+    replace_closed_days(lag_hist, closed | shut, range(lag_hist.shape[1]))
+    return lag_hist, np.where(closed & ~shut, np.nan, lag_hist)
+
+
+def long_shut(closed: np.ndarray, shut: np.ndarray, i: int) -> np.ndarray:
+    """Stores shut on every one of the LONG_SHUT days before day `i`: forecast as 0 until they sell again."""
+    return (closed | shut)[:, i - LONG_SHUT:i].all(axis=1)
 
 
 def _nan_mean_std(window: np.ndarray) -> tuple:
@@ -227,8 +255,7 @@ def sales_features_at(lag_hist: np.ndarray, roll_hist: np.ndarray, i: int,
                       run_sum: np.ndarray, run_n: np.ndarray) -> dict:
     """Sales-derived features for date index `i`, using only history strictly before `i`.
 
-    Mirrors notebook 03: `lag_hist` is NaN before a series' first sale and holds the same weekday
-    a week earlier on closure days; `roll_hist` is NaN on both, so no structural zero enters a window.
+    Mirrors notebook 03. `lag_hist` and `roll_hist` come from `histories`, so no structural zero enters them.
     """
     with np.errstate(invalid="ignore", divide="ignore"):
         expanding = np.where(run_n > 0, run_sum / run_n, np.nan)
@@ -247,18 +274,24 @@ def forecast_series(
     test_mask: np.ndarray,
     recursive: bool,
     closed_lag: str = "week",
+    known_openings: bool = False,
 ) -> pd.DataFrame:
     """Roll the model forward over the test window: one row per store x family series, one column per day.
 
     recursive=False -> one-step-ahead: true sales are re-fed as lags every day.
     recursive=True  -> genuine multi-step: the model's own predictions become its lags.
     closed_lag="zero" keeps the zeros of closed days in the lags (only for scripts/check_closed_day_lags.py).
-    A series with no sale before day `i` is forecast as 0 (nothing is known about it yet).
+    A series with no sale before day `i` is forecast as 0 (nothing is known about it yet), and so is a store that
+    has been shut for LONG_SHUT days. When it reopens is not known at the origin. known_openings=True shows what
+    changes if the business supplies those dates.
     """
     first = np.flatnonzero(test_mask)[0]
-    closed = exog["is_closed"] == 1
+    closed, shut = exog["is_closed"] == 1, exog["is_shut"] == 1
     launched = np.cumsum(sales > 0, axis=1) > 0
     if recursive:
+        if not known_openings:  # nobody knows at the origin which stores will be shut later
+            shut = shut.copy()
+            shut[:, first:] = long_shut(closed, shut, first)[:, None]
         # Launches after the forecast origin are unknown at the origin.
         launched[:, first:] = launched[:, [first - 1]]
         # So are oil prices: keep the last one known at the origin.
@@ -267,10 +300,9 @@ def forecast_series(
         exog = {**exog, "dcoilwtico": oil}
     last = np.flatnonzero(test_mask)[-1]
 
-    lag_hist = np.where(launched, sales, np.nan)
-    roll_hist = np.where(closed, np.nan, lag_hist)
-    if closed_lag == "week":
-        replace_closed_days(lag_hist, closed, range(lag_hist.shape[1]))
+    lag_hist, roll_hist = histories(sales, closed, launched, shut)
+    if closed_lag == "zero":
+        lag_hist = np.where(launched, sales, np.nan)
     seen = roll_hist[:, :first]
     run_sum, run_n = np.nansum(seen, axis=1), (~np.isnan(seen)).sum(axis=1)
 
@@ -281,6 +313,8 @@ def forecast_series(
             feats[c] if c in SALES_DERIVED else exog[c][:, i] for c in MODEL_FEATURES
         ])
         preds = np.where(launched[:, i - 1], np.clip(model.predict(X), 0, None), 0.0)
+        # After the origin `shut` holds only what is assumed or supplied; one day ahead, only the past is used.
+        preds = np.where(shut[:, i] if recursive else long_shut(closed, shut, i), 0.0, preds)
         day = pd.Timestamp(dates[i])
         if (day.month, day.day) == (12, 25):
             preds = np.zeros_like(preds)  # every store is closed
@@ -289,9 +323,9 @@ def forecast_series(
             out[pd.Timestamp(dates[i])] = preds
             if recursive:
                 lag_hist[:, i] = np.where(launched[:, i], preds, np.nan)
-                roll_hist[:, i] = np.where(closed[:, i], np.nan, lag_hist[:, i])
                 if closed_lag == "week":
-                    replace_closed_days(lag_hist, closed, [i])
+                    replace_closed_days(lag_hist, closed | shut, [i])
+                roll_hist[:, i] = np.where(closed[:, i] & ~shut[:, i], np.nan, lag_hist[:, i])
 
         run_sum = run_sum + np.nan_to_num(roll_hist[:, i])
         run_n = run_n + ~np.isnan(roll_hist[:, i])
@@ -349,6 +383,15 @@ def write_headline_table(lgbm: pd.DataFrame, names: dict, y: pd.Series, first: i
 def headline_payload(table: pd.DataFrame, p_top: float) -> dict:
     return {"rolling_16_day": table.astype(object).where(table.notna(), None).to_dict(orient="records"),
             "rolling_top_two_p_value": round(p_top, 4)}
+
+
+def one_step_classical(y: pd.Series, first: int) -> dict[str, pd.Series]:
+    """ARIMA and SARIMA one day ahead, with real sales up to the day before, like LightGBM's one-day row (M91)."""
+    out = {}
+    for kind, name in classical_names().items():
+        if kind != "prophet":  # Prophet does not use recent sales
+            out[name] = nm.fit_chosen(kind, y.iloc[:first])[0].one_step(y.iloc[first:])
+    return out
 
 
 def headline_only() -> None:
@@ -410,10 +453,20 @@ def main() -> None:
         actual.to_numpy(), national.shift(1).loc[shared].to_numpy(), mase_denom)
     notes["Naive (one-step, y[t-1])"] = "Repeats yesterday. One-step information set."
 
+    y = nm.load_national()
+    first = len(y) - len(nm.split(y)[1])
     results["Seasonal Naive (one-step, y[t-7])"] = compute_metrics(
-        actual.to_numpy(), national.shift(SEASONAL_PERIOD).loc[shared].to_numpy(), mase_denom)
+        actual.to_numpy(), nm.one_step_seasonal_naive(y, first).loc[shared].to_numpy(), mase_denom)
     notes["Seasonal Naive (one-step, y[t-7])"] = (
-        "Repeats the same weekday last week. THE baseline every forecast must beat.")
+        "Repeats the same weekday last week (a closed day is replaced by the week before).")
+
+    results["4-week weekday average (one-step)"] = compute_metrics(
+        actual.to_numpy(), nm.one_step_weekday_average(y, first).loc[shared].to_numpy(), mase_denom)
+    notes["4-week weekday average (one-step)"] = "Mean of the same weekday in the last four weeks, closed days left out."
+
+    for name, p in one_step_classical(y, first).items():
+        results[f"{name} (one-step)"] = compute_metrics(actual.to_numpy(), p.loc[shared].to_numpy(), mase_denom)
+        notes[f"{name} (one-step)"] = "National daily series. Sees true sales up to t-1, like the LightGBM one-step row."
 
     # Frozen-origin seasonal naive: the honest multi-step baseline. From a single origin,
     # repeat the last observed week forward over the whole horizon with no new data.
@@ -438,7 +491,7 @@ def main() -> None:
         actual.to_numpy(), one_step.loc[shared].to_numpy(), mase_denom)
     notes["LightGBM [National] - one-step"] = (
         "Bottom-up sum of 1,782 store x family forecasts. Sees true sales up to t-1: "
-        "NOT comparable with the classical rows.")
+        "compare it only with the other one-step rows.")
 
     print(f"LightGBM recursive {len(shared)}-step (own predictions fed back)...")
     recursive = forecast_national(model, dates, sales, exog, test_mask, recursive=True)

@@ -1,5 +1,6 @@
 # Dashboard. Ranges keep the major versions this project was tested with.
 streamlit>=1.40,<2
+starlette>=0.40,<1.7          # Streamlit 1.58 cannot serve images with starlette 1.9 or newer (error 500)
 pandas>=2.2,<3
 numpy>=1.26,<3
 lightgbm==4.6.0

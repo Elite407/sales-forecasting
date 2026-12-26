@@ -41,7 +41,8 @@ def training_rows(sales, exog, stop, closed_lag):
 
 
 def main() -> None:
-    dates, sales, exog = rb.panel_to_arrays(rb.build_dense_panel())
+    dates, sales, exog = rb.panel_to_arrays(rb.build_dense_panel(unknown_promos=False))
+    exog["is_shut"][:] = 0  # this decision was made before the shut-store rule (scripts/check_data_rules.py)
     index = pd.DatetimeIndex(dates)
     train, _ = nm.split(nm.load_national())
     national = pd.Series(sales.sum(axis=0), index=index).reindex(train.index)

@@ -233,3 +233,58 @@ def test_headline_table_includes_the_stronger_baseline():
     summary = benchmark_summary()["rolling_16_day"]
     assert summary["four_week_average_mae"] == average
     assert np.isclose(summary["change_vs_average_pct"], (best / average - 1) * 100)
+
+
+def test_national_baselines_do_not_copy_closed_days():
+    """M93: repeating last week turned 25 December and 1 January into forecasts of almost nothing."""
+    import sys
+
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import national_models as nm
+
+    days = pd.date_range("2016-11-28", periods=60)
+    y = pd.Series(100.0 + days.dayofweek, index=days)
+    y[pd.Timestamp("2016-12-25")] = y[pd.Timestamp("2017-01-01")] = 0.0
+    f = nm.rolling_seasonal_naive(y, 28).set_index("date")["predicted"]  # starts on 26 December, after a closed Sunday
+    assert f["2017-01-08"] == 106
+    assert nm.one_step_seasonal_naive(y, 28)["2017-01-08"] == nm.one_step_weekday_average(y, 28)["2017-01-08"] == 106
+
+
+def test_log_model_can_forecast_the_mean_instead_of_the_median():
+    """M82: undoing the log gives the median, which lies below the mean of skewed sales."""
+    import sys
+
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    import national_models as nm
+
+    days = pd.date_range("2015-02-01", periods=300)
+    y = pd.Series(np.exp(10 + np.random.default_rng(0).normal(0, 0.4, 300)), index=days)
+    median = nm.SarimaForecaster((0, 0, 0), growth=True).fit(y)
+    mean = nm.SarimaForecaster((0, 0, 0), growth=True, mean=True)
+    mean.result = median.result
+    ahead = pd.date_range(days[-1] + pd.Timedelta(days=1), periods=16)
+    m, a = median.forecast(ahead), mean.forecast(ahead)
+    assert np.allclose(a["predicted"] / m["predicted"], np.exp(np.log(y).var(ddof=0) / 2), rtol=0.02)
+    assert np.allclose(a[["lower_ci", "upper_ci"]], m[["lower_ci", "upper_ci"]])  # the range does not move
+    assert abs(a["predicted"].mean() / y.mean() - 1) < 0.02
+
+
+def test_installed_streamlit_can_send_an_image():
+    """M95: with a newer starlette every st.image failed with error 500, and no other test noticed."""
+    import asyncio
+
+    gzip = pytest.importorskip("streamlit.web.server.starlette.starlette_gzip_middleware")
+    from starlette.responses import Response
+
+    app = gzip.SelectiveGZipMiddleware(Response(bytes(5000), media_type="image/png"), minimum_size=500, compresslevel=5)
+    scope = {"type": "http", "method": "GET", "path": "/media/chart.png", "headers": [(b"accept-encoding", b"gzip")]}
+    sent = []
+
+    async def receive():
+        return {"type": "http.request"}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(app(scope, receive, send))  # fails here when the two versions do not fit: pip install -r requirements.txt
+    assert sent[0]["status"] == 200 and len(b"".join(m.get("body", b"") for m in sent)) > 0

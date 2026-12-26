@@ -31,17 +31,10 @@ KINDS = ("arima", "sarima", "prophet")
 MIN_DAYS = 60  # fewer days with a history than this is not enough to fit a yearly or weekly pattern
 
 
-def one_step(model: nm.SarimaForecaster, y_new: pd.Series) -> np.ndarray:
-    """One-day-ahead forecasts for y_new: each day is predicted from the real sales up to the day before."""
-    res = model.update(y_new).result
-    f = res.get_prediction(start=y_new.index[0], end=y_new.index[-1]).predicted_mean
-    return nm.zero_when_closed(pd.DataFrame({"p": model._to_units(np.asarray(f))}, index=y_new.index))["p"].to_numpy()
-
-
 def weekday_average(y: pd.Series, n_test: int, weeks: int = 4) -> np.ndarray:
-    """Mean of the same weekday in the last four weeks. Closure days are left out, and forecast as 0."""
-    seen = y.where(nm.closure_flags(y.index).sum(axis=1) == 0)
-    mean = pd.concat([seen.shift(7 * w) for w in range(1, weeks + 1)], axis=1).mean(axis=1).iloc[-n_test:]
+    """Mean of the same weekday in the last four weeks. Closure days and days before the first sale are left out."""
+    seen = y.where((nm.closure_flags(y.index).sum(axis=1) == 0) & (y > 0).cummax())
+    mean = pd.concat([seen.shift(7 * w) for w in range(1, weeks + 1)], axis=1).mean(axis=1).fillna(0).iloc[-n_test:]
     return nm.zero_when_closed(mean.to_frame("p"))["p"].to_numpy()
 
 
@@ -71,8 +64,11 @@ def forecast_series(job):
             # A yearly pattern cannot be learned from less than a year of sales. With it switched on, Prophet's
             # forecasts for store 52, which opened 88 days before the window, were about ten times too high.
             changes = {"yearly": False} if kind == "prophet" and len(train) < 365 else {}
+            # The mean correction (M82) assumes bell-shaped errors on the log scale. That fits the national total,
+            # not a small series with many zeros, where it made forecasts too high. So single series keep the median.
+            changes |= {"mean": False} if kind != "prophet" else {}
             model, predict = nm.fit_chosen(kind, train * scale, **changes)
-            p = predict(test.index)["predicted"].to_numpy() if kind == "prophet" else one_step(model, test * scale)
+            p = predict(test.index)["predicted"].to_numpy() if kind == "prophet" else model.one_step(test * scale).to_numpy()
             out[kind] = p / scale
         except Exception as exc:  # one bad series must not stop the other 1,781
             out[kind] = np.full(n_test, np.nan)

@@ -93,8 +93,9 @@ def rolling_origins(y: pd.Series, first: int, horizon: int = HORIZON) -> list[in
 class SarimaForecaster:
     """SARIMAX with closure flags, fitted on log sales or on sales divided by a constant."""
 
-    def __init__(self, order, seasonal_order=None, log=True, growth=False, yearly=0):
+    def __init__(self, order, seasonal_order=None, log=True, growth=False, yearly=0, mean=False):
         self.growth, self.yearly = growth, yearly
+        self.mean = mean  # log models only: forecast the mean of sales, not the median (M82)
         self.order, self.seasonal_order, self.log = tuple(order), tuple(seasonal_order or (0, 0, 0, 0)), log
 
     def _exog(self, index):
@@ -109,6 +110,13 @@ class SarimaForecaster:
 
     def _to_units(self, v):
         return np.clip(np.expm1(v) if self.log else v * RAW_SCALE, 0, None)
+
+    def point(self, prediction) -> np.ndarray:
+        """Point forecast in units. Undoing a log gives the median; adding half the variance first gives the mean."""
+        centre = np.asarray(prediction.predicted_mean)
+        if self.log and self.mean:
+            centre = centre + np.asarray(prediction.var_pred_mean) / 2
+        return self._to_units(centre)
 
     def fit(self, y: pd.Series, maxiter: int = 500) -> "SarimaForecaster":
         from statsmodels.tsa.statespace.sarimax import SARIMAX
@@ -125,7 +133,7 @@ class SarimaForecaster:
 
     def update(self, y_new: pd.Series) -> "SarimaForecaster":
         """Same parameters, state brought up to date with newly observed days."""
-        out = SarimaForecaster(self.order, self.seasonal_order, self.log, self.growth, self.yearly)
+        out = SarimaForecaster(self.order, self.seasonal_order, self.log, self.growth, self.yearly, self.mean)
         out.result = self.result.append(self._to_model(y_new), exog=self._exog(y_new.index), refit=False)
         out.converged = self.converged
         return out
@@ -134,10 +142,15 @@ class SarimaForecaster:
         fc = self.result.get_forecast(steps=len(index), exog=self._exog(index))
         ci = np.asarray(fc.conf_int(alpha=alpha))
         return zero_when_closed(pd.DataFrame({
-            "predicted": self._to_units(np.asarray(fc.predicted_mean)),
+            "predicted": self.point(fc),
             "lower_ci": self._to_units(ci[:, 0]),
             "upper_ci": self._to_units(ci[:, 1]),
         }, index=index))
+
+    def one_step(self, y_new: pd.Series) -> pd.Series:
+        """One-day-ahead forecasts for `y_new`: each day is predicted from the real sales up to the day before."""
+        p = self.update(y_new).result.get_prediction(start=y_new.index[0], end=y_new.index[-1])
+        return zero_when_closed(pd.DataFrame({"p": self.point(p)}, index=y_new.index))["p"]
 
     def label(self) -> str:
         name = str(self.order).replace(" ", "")
@@ -148,9 +161,9 @@ class SarimaForecaster:
         return f"ARIMA {name}"
 
 
-def rolling_sarima(y: pd.Series, first: int, order, seasonal_order, log, growth=False, yearly=0) -> pd.DataFrame:
+def rolling_sarima(y: pd.Series, first: int, order, seasonal_order, log, growth=False, yearly=0, mean=False) -> pd.DataFrame:
     """Parameters fitted once before `first`; the state is updated with real sales before every origin."""
-    model = SarimaForecaster(order, seasonal_order, log, growth, yearly).fit(y.iloc[:first])
+    model = SarimaForecaster(order, seasonal_order, log, growth, yearly, mean).fit(y.iloc[:first])
     rows, at = [], first
     for o in rolling_origins(y, first):
         if o > at:
@@ -211,12 +224,37 @@ def rolling_prophet(y: pd.Series, first: int, **variant) -> pd.DataFrame:
     ], ignore_index=True)
 
 
+def without_closures(y: pd.Series) -> pd.Series:
+    """Sales with 25 December and 1 January replaced by the same weekday one week earlier.
+
+    LightGBM's lags follow the same rule, so the simple baselines get it too (M93). 1 January looks back at 25 December.
+    """
+    out = y.copy()
+    for i in np.flatnonzero(closure_flags(y.index).sum(axis=1).to_numpy()):
+        if i >= 7:
+            out.iloc[i] = out.iloc[i - 7]
+    return out
+
+
 def rolling_seasonal_naive(y: pd.Series, first: int) -> pd.DataFrame:
-    """Repeats the last observed week over the 16 days."""
+    """Repeats the last observed week over the 16 days. A closed day in that week is replaced (see `without_closures`)."""
+    seen = without_closures(y)
     return pd.concat([
-        _block(y, o, pd.Series(y.iloc[o - 7:o].to_numpy()[np.arange(HORIZON) % 7]))
+        _block(y, o, pd.Series(seen.iloc[o - 7:o].to_numpy()[np.arange(HORIZON) % 7]))
         for o in rolling_origins(y, first)
     ], ignore_index=True)
+
+
+def one_step_seasonal_naive(y: pd.Series, first: int) -> pd.Series:
+    """The same weekday last week, for every day from `first` on."""
+    return zero_when_closed(without_closures(y).shift(7).iloc[first:].to_frame("p"))["p"]
+
+
+def one_step_weekday_average(y: pd.Series, first: int, weeks: int = 4) -> pd.Series:
+    """Mean of the same weekday in the last `weeks` weeks, for every day from `first` on. Closure days are left out."""
+    seen = y.where(closure_flags(y.index).sum(axis=1) == 0)
+    mean = pd.concat([seen.shift(7 * w) for w in range(1, weeks + 1)], axis=1).mean(axis=1)
+    return zero_when_closed(mean.iloc[first:].to_frame("p"))["p"]
 
 
 def rolling_weekday_average(y: pd.Series, first: int, weeks: int = 4) -> pd.DataFrame:
@@ -267,9 +305,13 @@ def select(workers: int = 4) -> pd.DataFrame:
         for order, seasonal in candidates:
             for log in (False, True):
                 label = SarimaForecaster(order, seasonal, log).label() + (" log" if log else " raw")
-                jobs.append((kind, label, dict(order=order, seasonal_order=seasonal, log=log)))
+                config = dict(order=order, seasonal_order=seasonal, log=log)
+                jobs.append((kind, label, config))
+                if log:  # the same model, forecasting the mean instead of the median (M82)
+                    jobs.append((kind, label + "+mean", config | {"mean": True}))
     for kwargs in SARIMA_EXTRAS:
-        jobs.append(("sarima", SarimaForecaster(**kwargs).label() + " log", kwargs))
+        label = SarimaForecaster(**kwargs).label() + " log"
+        jobs += [("sarima", label, kwargs), ("sarima", label + "+mean", kwargs | {"mean": True})]
     jobs += [("prophet", f"Prophet {name}", v) for name, v in PROPHET_VARIANTS.items()]
     with ProcessPoolExecutor(workers) as pool:
         rows = list(pool.map(_run, jobs))

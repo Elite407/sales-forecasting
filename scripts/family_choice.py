@@ -35,11 +35,13 @@ NAMES = {"per_family": "Choice per family", "lightgbm": sb.NAMES["recursive"],
 def forecasts(model, dates, sales, exog, closed, origins) -> dict[str, np.ndarray]:
     """name -> forecasts of shape (origins, series, 16 days)."""
     out = {"lightgbm": [], "weekday_average": [], "last_week": []}
+    launched, shut = np.cumsum(sales > 0, axis=1) > 0, exog["is_shut"] == 1
+    hist = rb.histories(sales, closed, launched, shut)
     for o in origins:
         mask = np.zeros(len(dates), dtype=bool)
         mask[o:o + H] = True
         out["lightgbm"].append(rb.forecast_series(model, dates, sales, exog, mask, recursive=True).to_numpy())
-        for k, p in sb.baseline_forecasts(sales, closed, dates, o).items():
+        for k, p in sb.baseline_forecasts(*hist, sb.active(closed, launched, shut, o), dates, o).items():
             out[k].append(p)
     return {k: np.stack(v) for k, v in out.items()}
 
@@ -85,7 +87,7 @@ def main() -> None:
     del panel
     assert (np.diff(pd.DatetimeIndex(dates)) == np.timedelta64(1, "D")).all(), "the panel must hold every calendar day"
     closed, launched = exog["is_closed"] == 1, np.cumsum(sales > 0, axis=1) > 0
-    lag_hist, roll_hist = sb.histories(sales, closed, launched)
+    lag_hist, roll_hist = rb.histories(sales, closed, launched, exog["is_shut"] == 1)
     names = dict(enumerate(sorted(pd.read_csv(rb.DATA / "train.csv", usecols=["family"])["family"].unique())))
 
     def actuals(origins):
